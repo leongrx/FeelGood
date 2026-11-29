@@ -18,22 +18,56 @@
 
   <div class="topbar">
     <div class="topbar-title">Feel<span class="topbar-accent">Good</span></div>
-    <button class="btn btn-soft btn-sm" id="pull-btn" onclick="pullLatestFromGitHub()">↻ Update</button>
+    <div class="row" style="gap:6px;">
+      <button class="btn btn-ghost btn-sm" id="garmin-ble-btn" onclick="connectGarminHR()">⌚ HR</button>
+      <button class="btn btn-soft btn-sm" id="pull-btn" onclick="pullLatestFromGitHub()">↻ Update</button>
+    </div>
+  </div>
+
+  <!-- IMMER OBEN ANGEPINNTE EMOM / TIMER LEISTE -->
+  <div id="pinned-emom-bar" class="pinned-bar hidden">
+    <div class="row" style="gap:8px;">
+      <span class="pill" id="pinned-emom-clock">EMOM 60s</span>
+      <span id="pinned-workout-clock" style="font-size:0.85rem;color:var(--muted);font-variant-numeric:tabular-nums;">00:00</span>
+      <span id="pinned-hr-live" class="hidden" style="font-size:0.82rem;color:#ef4444;font-weight:700;">♥ --</span>
+    </div>
+    <div class="row" style="gap:5px;">
+      <button class="btn btn-ghost btn-sm" onclick="setEmomCycle(45)">45s</button>
+      <button class="btn btn-ghost btn-sm" onclick="setEmomCycle(60)">60s</button>
+      <button class="btn btn-soft btn-sm" id="pinned-emom-toggle" onclick="toggleEmomTimer()">Start</button>
+    </div>
   </div>
 
   <div class="container">
 
-    <!-- TAB 1: VERLAUF & DIAGRAMM -->
+    <!-- TAB 1: VERLAUF, DELTA & LANGZEIT-DIAGRAMM -->
     <div id="view-history">
+      <!-- Vergleich seit letztem Training -->
+      <div id="delta-card" class="card hidden">
+        <div class="sec-head">
+          <span>Veränderung seit letztem Training</span>
+          <span id="delta-workout-name" style="color:var(--accent);"></span>
+        </div>
+        <div id="delta-grid" class="cal-summary" style="margin-bottom:6px;"></div>
+        <div id="delta-ex-list" style="font-size:0.84rem;"></div>
+      </div>
+
+      <!-- Langfristiges Diagramm -->
       <div id="history-chart-card" class="card hidden">
         <div class="sec-head">
-          <span>Übersicht: <span id="chart-metric-lbl" style="color:var(--accent);">Volumen (kg)</span></span>
+          <span>Trend: <span id="chart-metric-lbl" style="color:var(--accent);">Zusatz-Volumen</span></span>
           <div class="row" style="gap:4px;">
-            <button class="btn btn-ghost btn-sm" onclick="setChartMetric('totalVol')">kg</button>
-            <button class="btn btn-ghost btn-sm" onclick="setChartMetric('burnedKcal')">kcal</button>
-            <button class="btn btn-ghost btn-sm" onclick="setChartMetric('durationMin')">Min</button>
+            <button class="btn btn-ghost btn-sm" onclick="setChartRange('10')">10x</button>
+            <button class="btn btn-ghost btn-sm" onclick="setChartRange('weeks')">Wochen</button>
           </div>
         </div>
+        <div class="row" style="gap:4px;margin-bottom:8px;">
+          <button class="btn btn-ghost btn-sm" style="flex:1;" onclick="setChartMetric('extraVol')">+KG Vol.</button>
+          <button class="btn btn-ghost btn-sm" style="flex:1;" onclick="setChartMetric('totalVol')">Gesamt kg</button>
+          <button class="btn btn-ghost btn-sm" style="flex:1;" onclick="setChartMetric('burnedKcal')">kcal</button>
+          <button class="btn btn-ghost btn-sm" style="flex:1;" onclick="setChartMetric('durationMin')">Min</button>
+        </div>
+        <div id="chart-avg-info" style="font-size:0.78rem;color:var(--muted);margin-bottom:4px;"></div>
         <div class="chart-wrap">
           <div id="chart-bars" class="chart-bars"></div>
         </div>
@@ -52,22 +86,27 @@
         <div class="live-bar">
           <div>
             <div id="live-title" style="font-weight:700;font-size:1.05rem;">Workout</div>
-            <div style="font-size:0.8rem;color:var(--muted);">Verbrauch: <span id="live-kcal" style="color:var(--accent);font-weight:700;">~0 kcal</span></div>
+            <div style="font-size:0.8rem;color:var(--muted);">
+              Verbrauch: <span id="live-kcal" style="color:var(--accent);font-weight:700;">~0 kcal</span>
+              <span id="live-kcal-mode" style="font-size:0.72rem;">(MET)</span>
+            </div>
           </div>
-          <div class="row" style="gap:6px;">
-            <div class="pill" id="live-timer">00:00</div>
-            <button class="btn btn-soft btn-sm" id="emom-btn" onclick="toggleEmomTimer()">EMOM 60s</button>
-          </div>
+          <div class="pill" id="live-timer">00:00</div>
         </div>
 
         <div id="live-exercises"></div>
 
         <div class="card">
           <div class="sec-head" style="margin-bottom:6px;"><span>Übung hinzufügen</span></div>
-          <div class="row">
+          <div class="row" style="margin-bottom:6px;">
             <input id="new-ex-name" placeholder="Name (z.B. Chest Dip)" style="flex:2;">
             <input id="new-ex-kg" type="number" step="0.5" placeholder="+kg" style="flex:1;">
-            <button class="btn btn-soft btn-sm" onclick="addExerciseToLive()">+</button>
+          </div>
+          <div class="row" style="justify-content:space-between;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:0.85rem;color:var(--muted);">
+              <input type="checkbox" id="new-ex-use-bw" checked style="width:auto;"> Eigengewicht einrechnen
+            </label>
+            <button class="btn btn-soft btn-sm" onclick="addExerciseToLive()">+ Hinzufügen</button>
           </div>
         </div>
 
@@ -93,7 +132,7 @@
           <label class="lbl">Name der Vorlage</label>
           <input id="tpl-name" placeholder="z.B. EMOM">
           <label style="display:flex;align-items:center;gap:8px;margin:10px 0;font-size:0.9rem;">
-            <input type="checkbox" id="tpl-is-emom" style="width:auto;"> Als EMOM-Workout markieren (höherer Kalorienfaktor)
+            <input type="checkbox" id="tpl-is-emom" style="width:auto;"> Als EMOM-Workout markieren
           </label>
           <div id="tpl-ex-builder"></div>
           <div class="row" style="margin-top:8px;">
@@ -106,7 +145,46 @@
       </div>
     </div>
 
-    <!-- TAB 3: KALORIEN (MANUELL & VERBRAUCH) -->
+    <!-- TAB 3: CALISTHENICS SKILL-PLAN -->
+    <div id="view-calisthenics" class="hidden">
+      <div class="card">
+        <div class="sec-head">
+          <span>Calisthenics Skill-Progression</span>
+          <button class="btn btn-soft btn-sm" onclick="startCaliSession()">Als Workout starten</button>
+        </div>
+        <div id="cali-skill-tabs" class="pill-row"></div>
+        <div id="cali-stage-list"></div>
+      </div>
+    </div>
+
+    <!-- TAB 4: KNIE & BEINSTABILITÄT -->
+    <div id="view-knee" class="hidden">
+      <div class="card">
+        <div class="sec-head"><span>Isometrie-Timer (Sehnen & Stabilität)</span></div>
+        <div style="text-align:center;padding:6px 0;">
+          <div id="iso-display" style="font-size:2.4rem;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums;">00:45</div>
+          <div class="row" style="justify-content:center;margin:8px 0;">
+            <button class="btn btn-ghost btn-sm" onclick="setIsoPreset(30)">30s</button>
+            <button class="btn btn-ghost btn-sm" onclick="setIsoPreset(45)">45s</button>
+            <button class="btn btn-ghost btn-sm" onclick="setIsoPreset(60)">60s</button>
+          </div>
+          <div class="row" style="justify-content:center;">
+            <button class="btn btn-soft btn-sm" id="iso-start-btn" onclick="toggleIsoTimer()">Start</button>
+            <button class="btn btn-ghost btn-sm" onclick="resetIsoTimer()">Reset</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="sec-head">
+          <span>Knie- & Beinstabilität</span>
+          <button class="btn btn-soft btn-sm" onclick="startKneeSession()">Als Workout starten</button>
+        </div>
+        <div id="knee-plan-list"></div>
+      </div>
+    </div>
+
+    <!-- TAB 5: KALORIEN -->
     <div id="view-calories" class="hidden">
       <div class="card">
         <div class="sec-head"><span>Tagesbilanz</span></div>
@@ -140,12 +218,16 @@
       </div>
 
       <div class="card">
-        <div class="sec-head"><span>Aktive Kalorien hinzufügen</span></div>
-        <div class="row">
-          <input id="burn-label" placeholder="z.B. Joggen, Radfahren" style="flex:2;">
+        <div class="sec-head"><span>Aktive Kalorien / Garmin Import</span></div>
+        <div class="row" style="margin-bottom:8px;">
+          <input id="burn-label" placeholder="z.B. Laufen Forerunner" style="flex:2;">
           <input id="burn-kcal" type="number" placeholder="kcal" style="flex:1;">
           <button class="btn btn-soft btn-sm" onclick="addManualBurn()">+</button>
         </div>
+        <label class="btn btn-ghost btn-sm" style="display:block;text-align:center;">
+          ⌚ Garmin Connect CSV/TCX importieren
+          <input type="file" accept=".csv,.tcx" style="display:none;" onchange="importGarminFile(event)">
+        </label>
       </div>
 
       <div class="sec-head"><span>Heutige Mahlzeiten</span></div>
@@ -155,8 +237,22 @@
       <div id="burn-list"></div>
     </div>
 
-    <!-- TAB 4: EINSTELLUNGEN & GITHUB SYNC -->
+    <!-- TAB 6: SETUP & GARMIN -->
     <div id="view-setup" class="hidden">
+      <div class="card">
+        <div class="sec-head"><span>Garmin Forerunner 165 Verknüpfung</span></div>
+        <div id="garmin-status" style="font-size:0.82rem;color:var(--muted);margin-bottom:10px;">
+          Status: Nicht verbunden (Uhr: Einstellungen → Sensoren → Herzfrequenz senden aktivieren)
+        </div>
+        <div class="row">
+          <button class="btn btn-soft" onclick="connectGarminHR()">⌚ Live-Puls koppeln (BLE)</button>
+          <label class="btn btn-ghost" style="text-align:center;margin:0;">
+            📂 CSV/TCX Import
+            <input type="file" accept=".csv,.tcx" style="display:none;" onchange="importGarminFile(event)">
+          </label>
+        </div>
+      </div>
+
       <div class="card">
         <div class="sec-head"><span>GitHub Sync & Pull</span></div>
         <div id="gh-status" style="font-size:0.82rem;color:var(--muted);margin-bottom:10px;">Prüfe GitHub-Stand...</div>
@@ -197,7 +293,7 @@
             <input id="cfg-height" type="number">
           </div>
           <div>
-            <label class="lbl">Gewicht (kg)</label>
+            <label class="lbl">Eigengewicht (kg)</label>
             <input id="cfg-weight" type="number" step="0.1">
           </div>
         </div>
@@ -245,13 +341,19 @@
     </div>
   </div>
 
-  <!-- NAVIGATION -->
+  <!-- NAVIGATION (6 TABS) -->
   <div class="nav">
     <button id="nav-history" class="active" onclick="switchTab('history')">
-      <span class="ico">🕒</span><span>Verlauf</span>
+      <span class="ico">📊</span><span>Übersicht</span>
     </button>
     <button id="nav-workout" onclick="switchTab('workout')">
-      <span class="ico">➕</span><span>Workout</span>
+      <span class="ico">🏋️</span><span>Workout</span>
+    </button>
+    <button id="nav-calisthenics" onclick="switchTab('calisthenics')">
+      <span class="ico">🤸</span><span>Skills</span>
+    </button>
+    <button id="nav-knee" onclick="switchTab('knee')">
+      <span class="ico">🦵</span><span>Knie</span>
     </button>
     <button id="nav-calories" onclick="switchTab('calories')">
       <span class="ico">🔥</span><span>Kalorien</span>
