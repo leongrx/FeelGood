@@ -1,8 +1,8 @@
-const APP_VERSION = 'v6.1';
+const APP_VERSION = 'v7.0';
 const GITHUB_REPO = 'leongrx/FeelGood';
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js?v=6.1').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=7.0').catch(() => {});
 }
 
 const $ = id => document.getElementById(id);
@@ -70,7 +70,113 @@ const ACCENT_MAP = {
   '#a855f7': 'rgba(168, 85, 247, 0.15)'
 };
 
+function defaultHabits() {
+  return ['Wall Sit','Deep Squat','Kniedehnung an der Wand','Wadenheben einbeinig','Physio-Programm']
+    .map(name => ({name, days: {}, archived: false}));
+}
+function validHabits(list) {
+  return Array.isArray(list) && list.every(h => isObject(h) && typeof h.name === 'string' &&
+    h.name.trim() && typeof h.archived === 'boolean' && isObject(h.days) &&
+    Object.entries(h.days).every(([day,n]) => /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+      dateKey(localNoon(day)) === day && (n === 'pause' || (Number.isSafeInteger(n) && n > 0))));
+}
+function localNoon(key) { return new Date(key + 'T12:00:00'); }
+function offsetDay(key, n) {
+  const d = localNoon(key);
+  d.setDate(d.getDate() + n);
+  return dateKey(d);
+}
+let selectedDay = todayKey();
+let lastToday = selectedDay;
+function chooseDay(key) {
+  if (key > todayKey() || dateKey(localNoon(key)) !== key) return;
+  selectedDay = key;
+  renderHabits();
+}
+function shiftWeek(n) {
+  const key = offsetDay(selectedDay, n * 7);
+  chooseDay(key > todayKey() ? todayKey() : key);
+}
+function saveHabits(change) {
+  const next = JSON.parse(JSON.stringify(state.habits));
+  change(next);
+  if (!validHabits(next)) return;
+  try { localStorage.setItem('sf_habits', JSON.stringify(next)); }
+  catch { alert('Speichern fehlgeschlagen. Bitte Speicher prüfen.'); return; }
+  state.habits = next;
+  renderHabits();
+}
+function countHabit(i, delta) {
+  if (selectedDay > todayKey() || state.habits[i].archived) return;
+  saveHabits(list => {
+    const days = list[i].days;
+    const value = days[selectedDay];
+    const count = (Number.isInteger(value) ? value : 0) + delta;
+    if (count > 0) days[selectedDay] = count;
+    else delete days[selectedDay];
+  });
+}
+function pauseHabit(i) {
+  const value = state.habits[i].days[selectedDay];
+  if (value > 0 || selectedDay > todayKey()) return;
+  saveHabits(list => {
+    if (value === 'pause') delete list[i].days[selectedDay];
+    else list[i].days[selectedDay] = 'pause';
+  });
+}
+function addHabit() {
+  const field = $('habit-name');
+  const name = field.value.trim();
+  if (!name) return;
+  if (state.habits.some(h => h.name.toLowerCase() === name.toLowerCase())) return alert('Schon vorhanden. Prüfe auch das Archiv.');
+  saveHabits(list => list.push({name,days:{},archived:false}));
+  field.value = '';
+}
+function toggleArchive(i) { saveHabits(list => { list[i].archived = !list[i].archived; }); }
+function habitStats(h, keys = Object.keys(h.days)) {
+  const values = keys.map(k => h.days[k]).filter(n => n > 0);
+  return {days:values.length, count:values.reduce((sum,n) => sum+n,0)};
+}
+function renderHabits() {
+  const today = todayKey();
+  if (selectedDay === lastToday || selectedDay > today) selectedDay = today;
+  lastToday = today;
+  const monday = weekKey(localNoon(selectedDay));
+  const week = Array.from({length:7},(_,i) => offsetDay(monday,i));
+  const list = state.habits;
+  const active = list.filter(h => !h.archived);
+  $('habit-date').textContent = localNoon(selectedDay).toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  $('week-next').disabled = week[6] >= today;
+  $('habit-week').innerHTML = week.map((k,i) => {
+    const hits = active.filter(h => h.days[k] > 0).length;
+    return `<button onclick="chooseDay('${k}')" aria-pressed="${selectedDay===k}" ${k>today?'disabled':''}>
+      ${['Mo','Di','Mi','Do','Fr','Sa','So'][i]}<b>${Number(k.slice(-2))}</b>
+      <span class="meter" style="--fill:${100*hits/Math.max(1,active.length)}%"></span></button>`;
+  }).join('');
+  const done = active.filter(h => h.days[selectedDay] > 0).length;
+  const paused = active.filter(h => h.days[selectedDay] === 'pause').length;
+  $('habit-summary').textContent = done + ' erledigt · ' + paused + ' pausiert · ' + (active.length-done-paused) + ' offen';
+  $('habit-rows').innerHTML = list.map((h,i) => {
+    if (h.archived) return '';
+    const n = h.days[selectedDay] || 0;
+    const name = escapeHTML(h.name);
+    const total = habitStats(h);
+    return `<article class="routine ${n>0?'logged':''}"><div><h3>${name}</h3>
+      <small>${total.days} Tage · ${total.count} Mal insgesamt</small></div>
+      <div class="counter">${n>0 ? `<button aria-label="${name} weniger" onclick="countHabit(${i},-1)">−</button><strong>${n}</strong><button aria-label="${name} mehr" onclick="countHabit(${i},1)">+</button>` :
+      `<button class="pause" onclick="pauseHabit(${i})">${n==='pause'?'Pause aufheben':'Pause'}</button>
+      ${n==='pause'?'':`<button class="log" onclick="countHabit(${i},1)">Erledigt</button>`}`}</div></article>`;
+  }).join('') || '<p>Lege deine erste Routine an.</p>';
+  $('habit-admin').innerHTML = list.map((h,i)=>`<div class="adminrow"><span>${escapeHTML(h.name)}</span><button onclick="toggleArchive(${i})">${h.archived?'Aktivieren':'Archivieren'}</button></div>`).join('');
+  $('habit-report').innerHTML = active.map(h => {
+    const stats = habitStats(h,week);
+    return `<div class="reportrow"><span>${escapeHTML(h.name)}</span><b>${stats.days} Tage · ${stats.count} Mal</b>
+      <div class="strip">${week.map(k=>`<span class="${h.days[k]>0?'hit':h.days[k]==='pause'?'rest':''}">${h.days[k]==='pause'?'P':h.days[k]||''}</span>`).join('')}</div></div>`;
+  }).join('');
+}
+
 let state = {
+  habits: readStored('sf_habits', defaultHabits(), validHabits),
   templates: readStored('sf_tpls', [
     {
       id: 'tpl_emom',
@@ -142,16 +248,8 @@ function openGitHubRepo(subpath = '') {
   window.open(`https://github.com/${GITHUB_REPO}${subpath}`, '_blank', 'noopener,noreferrer');
 }
 
-function applyAccent(hex) {
-  const color = ACCENT_MAP[hex] ? hex : '#00e5ff';
-  document.documentElement.style.setProperty('--accent', color);
-  document.documentElement.style.setProperty('--accent-soft', ACCENT_MAP[color]);
-  document.querySelectorAll('.swatch').forEach(el => {
-    el.classList.toggle('active', el.dataset.color === color);
-  });
-}
-
 function persist() {
+  localStorage.setItem('sf_habits', JSON.stringify(state.habits));
   localStorage.setItem('sf_tpls', JSON.stringify(state.templates));
   localStorage.setItem('sf_hist', JSON.stringify(state.history));
   localStorage.setItem('sf_cals', JSON.stringify(state.cals));
@@ -161,16 +259,6 @@ function persist() {
   localStorage.setItem('sf_cfg', JSON.stringify(state.cfg));
   if (activeWorkout) localStorage.setItem('sf_live', JSON.stringify(activeWorkout));
   else localStorage.removeItem('sf_live');
-}
-
-function calcDailyTarget() {
-  if (Number(state.cfg.goalOverride) > 0) return Number(state.cfg.goalOverride);
-  const w = Number(state.cfg.weight) || 80;
-  const h = Number(state.cfg.height) || 180;
-  const a = Number(state.cfg.age) || 28;
-  const s = state.cfg.gender === 'f' ? -161 : 5;
-  const bmr = 10 * w + 6.25 * h - 5 * a + s;
-  return Math.round(bmr * (Number(state.cfg.activity) || 1.55));
 }
 
 // REALISTISCHE KALORIENBERECHNUNG (inkl. Satzpausen + optional Garmin Live-HR)
@@ -195,7 +283,7 @@ function calcWorkoutCalories(durationMin, extraMovedKg, isEmom, avgHr = 0) {
   return Math.round(baseBurn + extraLoadBonus);
 }
 
-// GARMIN FORERUNNER 165 (Web Bluetooth Live-HR + CSV/TCX Datei-Import)
+// GARMIN FORERUNNER 165 (Web Bluetooth Live-HR)
 async function connectGarminHR() {
   if (!navigator.bluetooth) {
     return alert('Web-Bluetooth wird in diesem Browser nicht unterstützt. Nutze Chrome auf Android.');
@@ -212,7 +300,7 @@ async function connectGarminHR() {
       garminDevice = null;
       currentHr = 0;
       $('pinned-hr-live').classList.add('hidden');
-      $('garmin-ble-btn').textContent = '⌚ HR';
+      $('garmin-ble-btn').textContent = 'Puls';
       $('garmin-status').textContent = 'Nicht verbunden – erneut koppeln.';
     }, {once: true});
     const server = await device.gatt.connect();
@@ -232,14 +320,14 @@ async function connectGarminHR() {
         const liveEl = $('pinned-hr-live');
         if (liveEl) {
           liveEl.classList.remove('hidden');
-          liveEl.textContent = `♥ ${hr}`;
+          liveEl.textContent = `Puls ${hr}`;
         }
         const stEl = $('garmin-status');
         if (stEl) stEl.innerHTML = `Verbunden mit <b>${escapeHTML(device.name || 'Garmin Forerunner')}</b> · Live-Puls: <b style="color:#ef4444;">${hr} bpm</b>`;
       }
     });
 
-    $('garmin-ble-btn').textContent = '⌚ OK';
+    $('garmin-ble-btn').textContent = 'Verbunden';
     alert('Garmin Herzfrequenz verbunden! Kalorien werden jetzt über deinen Live-Puls berechnet.');
   } catch (err) {
     if (garminDevice?.gatt?.connected) garminDevice.gatt.disconnect();
@@ -250,122 +338,17 @@ async function connectGarminHR() {
   } finally { garminConnecting = false; }
 }
 
-// CSV parser supports quoted delimiters, escaped quotes, CRLF and multiple rows.
-function parseCSV(text, delimiter) {
-  const rows = [];
-  let row = [], cell = '', quoted = false;
-  const endCell = () => { row.push(cell.trim()); cell = ''; };
-  const endRow = () => { endCell(); if (row.some(Boolean)) rows.push(row); row = []; };
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '"') {
-      if (quoted && text[i + 1] === '"') { cell += '"'; i++; }
-      else quoted = !quoted;
-    } else if (!quoted && ch === delimiter) endCell();
-    else if (!quoted && (ch === '\n' || ch === '\r')) {
-      if (ch === '\r' && text[i + 1] === '\n') i++;
-      endRow();
-    } else cell += ch;
-  }
-  if (quoted) throw new Error('Unvollständige CSV-Anführungszeichen');
-  if (cell || row.length) endRow();
-  return rows;
-}
-function garminCalories(value) {
-  const raw = String(value ?? '').trim().replace(/[\s\u00a0]/g, '');
-  // Garmin exports whole kcal; accept grouping separators but not arbitrary text.
-  if (!/^\d+$/.test(raw) && !/^\d{1,3}([.,]\d{3})+$/.test(raw)) return 0;
-  const result = Number(raw.replace(/[.,]/g, ''));
-  return Number.isSafeInteger(result) && result > 0 ? result : 0;
-}
-function garminDate(value) {
-  const raw = String(value ?? '').trim();
-  const german = raw.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[ ,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
-  let d;
-  if (german) d = new Date(+german[3], +german[2] - 1, +german[1], +(german[4] || 0), +(german[5] || 0), +(german[6] || 0));
-  else if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) d = new Date(raw + 'T00:00:00');
-  else if (/^\d{4}-\d{2}-\d{2}[T ]/.test(raw)) d = new Date(raw.replace(' ', 'T'));
-  return d && Number.isFinite(d.getTime()) ? {day: dateKey(d), stamp: d.toISOString()} : null;
-}
-function parseGarminCSV(text) {
-  for (const delimiter of [',', ';', '\t']) {
-    const rows = parseCSV(text.replace(/^\uFEFF/, ''), delimiter);
-    const headers = (rows[0] || []).map(x => x.toLowerCase());
-    const cal = headers.findIndex(x => x === 'kalorien' || x === 'calories' || /^(kalorien|calories)\s*\(/.test(x));
-    if (cal < 0) continue;
-    const title = headers.findIndex(x => x === 'titel' || x === 'title');
-    const type = headers.findIndex(x => x === 'aktivitätstyp' || x === 'activity type');
-    const date = headers.findIndex(x => ['datum','date','start time','startzeit'].includes(x));
-    const id = headers.findIndex(x => ['activity id','aktivitäts-id'].includes(x));
-    return rows.slice(1).map(row => {
-      const when = garminDate(row[date]);
-      const label = row[title] || row[type] || 'Training';
-      const kcal = garminCalories(row[cal]);
-      if (!kcal) return null;
-      const key = row[id] ? 'garmin:id:' + row[id] : 'garmin:csv:' + JSON.stringify(row);
-      return {day: when?.day || todayKey(), label: 'Garmin: ' + label, kcal, key, missingDate: !when};
-    }).filter(Boolean);
-  }
-  return [];
-}
-function parseGarminTCX(text) {
-  const xml = new DOMParser().parseFromString(text, 'application/xml');
-  if (xml.getElementsByTagNameNS('*', 'parsererror').length) throw new Error('Ungültige TCX-Datei');
-  const activities = Array.from(xml.getElementsByTagNameNS('*', 'Activity'));
-  const child = (el, name) => Array.from(el.children).find(n => n.localName === name);
-  return activities.map((activity, index) => {
-    const id = child(activity, 'Id')?.textContent?.trim() || '';
-    const laps = Array.from(activity.children).filter(n => n.localName === 'Lap');
-    const kcal = laps.reduce((sum, lap) => sum + garminCalories(child(lap, 'Calories')?.textContent), 0);
-    const when = garminDate(id || laps[0]?.getAttribute('StartTime'));
-    const sport = activity.getAttribute('Sport') || 'Aktivität';
-    if (!kcal) return null;
-    const key = id ? 'garmin:tcx:' + id : 'garmin:tcx:' + JSON.stringify([index, activity.textContent]);
-    return {day: when?.day || todayKey(), label: 'Garmin: ' + sport, kcal, key, missingDate: !when};
-  }).filter(Boolean);
-}
-function addGarminActivities(activities) {
-  const known = new Set(Object.values(state.burned).flat().map(x => x.importKey).filter(Boolean));
-  let added = 0, duplicates = 0, missingDates = 0;
-  for (const activity of activities) {
-    if (known.has(activity.key)) { duplicates++; continue; }
-    known.add(activity.key);
-    if (!state.burned[activity.day]) state.burned[activity.day] = [];
-    state.burned[activity.day].unshift({id: newId(), label: activity.label, kcal: activity.kcal, importKey: activity.key});
-    added++;
-    if (activity.missingDate) missingDates++;
-  }
-  return {added, duplicates, missingDates};
-}
-async function importGarminFile(event) {
-  const input = event.target;
-  const file = input.files[0];
-  if (!file) return;
-  try {
-    const text = await file.text();
-    const activities = file.name.toLowerCase().endsWith('.tcx') ? parseGarminTCX(text) : parseGarminCSV(text);
-    if (!activities.length) return alert('Keine gültigen Garmin-Kalorienwerte gefunden.');
-    const {added, duplicates, missingDates} = addGarminActivities(activities);
-    if (added) { persist(); renderCalories(); }
-    alert(added + ' Aktivitäten importiert, ' + duplicates + ' Duplikate übersprungen.' +
-      (missingDates ? ' ' + missingDates + ' ohne lesbares Datum wurden heute zugeordnet.' : ''));
-  } catch (e) {
-    alert('Garmin-Datei konnte nicht gelesen werden.');
-  } finally { input.value = ''; }
-}
-
 // NAVIGATION
 function switchTab(tab) {
-  ['history', 'workout', 'calisthenics', 'knee', 'calories', 'setup'].forEach(t => {
+  ['history', 'workout', 'calisthenics', 'habits', 'setup'].forEach(t => {
     $('view-' + t).classList.toggle('hidden', t !== tab);
     $('nav-' + t).classList.toggle('active', t === tab);
   });
   updatePinnedEmomBar();
+  if (tab === 'habits') renderHabits();
   if (tab === 'history') renderHistory();
   if (tab === 'workout') renderWorkoutTab();
   if (tab === 'calisthenics') renderCalisthenics();
-  if (tab === 'knee') renderKneePlan();
-  if (tab === 'calories') renderCalories();
   if (tab === 'setup') {
     loadSettingsUI();
     fetchGitHubStatus();
@@ -459,7 +442,7 @@ function renderTemplates() {
         <div class="row" style="gap:5px;">
           <button class="btn btn-ghost btn-sm" onclick="editTemplate(${idx})">Edit</button>
           <button class="btn btn-ghost btn-sm" onclick="duplicateTemplate(${idx})">Kopie</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteTemplate(${idx})">✕</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteTemplate(${idx})">Löschen</button>
         </div>
       </div>
       <div style="color:var(--muted);font-size:0.86rem;margin-bottom:10px;">
@@ -504,7 +487,7 @@ function addBuilderRow(name = '', kg = 0, setsCount = 5, reps = 8, useBw = true,
   div.innerHTML = `
     <div class="row" style="margin-bottom:6px;">
       <input class="b-name" placeholder="Übungsname (z.B. Pull Up)" value="${escapeHTML(name)}">
-      <button class="btn btn-danger btn-sm" onclick="this.closest('.card').remove()">✕</button>
+      <button class="btn btn-danger btn-sm" onclick="this.closest('.card').remove()">Löschen</button>
     </div>
     <label style="display:flex;align-items:center;gap:6px;font-size:0.82rem;color:var(--muted);margin-bottom:4px;">
       <input type="checkbox" class="b-use-bw" ${useBw ? 'checked' : ''} style="width:auto;"> Eigengewicht (${escapeHTML(state.cfg.weight)} kg) einbeziehen
@@ -616,12 +599,12 @@ function renderLiveExercises() {
           <div class="uniform-kg-box">
             <span style="font-size:0.75rem;color:var(--muted);">+KG</span>
             <input type="number" step="0.5" value="${escapeHTML(ex.kg)}" onchange="setUniformWeight(${eIdx}, this.value)">
-            <button class="btn btn-danger btn-sm" onclick="removeLiveEx(${eIdx})">✕</button>
+            <button class="btn btn-danger btn-sm" onclick="removeLiveEx(${eIdx})">Löschen</button>
           </div>
         </div>
 
         <div class="set-head">
-          <div>SET</div><div>LAST (BW + ZUSATZ)</div><div>${timed(ex) ? 'SEK.' : 'WDHL.'}</div><div>✓</div>
+          <div>SET</div><div>LAST (BW + ZUSATZ)</div><div>${timed(ex) ? 'SEK.' : 'WDHL.'}</div><div>Status</div>
         </div>
         ${ex.sets.map((s, sIdx) => `
           <div class="set-row ${s.done ? 'done' : ''}">
@@ -630,13 +613,13 @@ function renderLiveExercises() {
               ${useBw ? `${bw} + ${escapeHTML(ex.kg)}` : `+${escapeHTML(ex.kg)}`} kg
             </div>
             <input class="set-reps" type="number" value="${escapeHTML(s.reps)}" onchange="updateReps(${eIdx},${sIdx},this.value)">
-            <button class="chk" onclick="toggleSetDone(${eIdx},${sIdx})">✓</button>
+            <button class="chk" onclick="toggleSetDone(${eIdx},${sIdx})">${s.done ? 'Fertig' : 'Offen'}</button>
           </div>
         `).join('')}
 
         <div class="row" style="margin-top:8px;">
-          <button class="btn btn-ghost btn-sm" style="flex:1;" onclick="addSet(${eIdx})">+ Set</button>
-          <button class="btn btn-ghost btn-sm" style="flex:1;" onclick="removeLastSet(${eIdx})">- Set</button>
+          <button class="btn btn-ghost btn-sm" style="flex:1;" onclick="addSet(${eIdx})">Satz dazu</button>
+          <button class="btn btn-ghost btn-sm" style="flex:1;" onclick="removeLastSet(${eIdx})">Satz weg</button>
         </div>
       </div>
     `;
@@ -966,7 +949,7 @@ function renderHistory() {
             <strong style="font-size:1.05rem;">${escapeHTML(w.name)}</strong>
             <div style="font-size:0.8rem;color:var(--muted);margin-bottom:8px;">${dateStr}</div>
           </div>
-          <span style="font-size:0.8rem;color:var(--accent);font-weight:600;">Details ›</span>
+          <span style="font-size:0.8rem;color:var(--accent);font-weight:600;">Details</span>
         </div>
         ${w.exercises.map(ex => `
           <div class="hist-line">
@@ -975,11 +958,11 @@ function renderHistory() {
           </div>
         `).join('')}
         <div class="hist-meta">
-          <span>🕒 ${escapeHTML(w.durationMin)}m</span>
-          <span>➕ ${escapeHTML(w.extraVol || 0)} kg Zusatz</span>
-          <span>🏋️ ${escapeHTML(w.totalVol)} kg Gesamt</span>
-          <span>🔥 ${escapeHTML(w.burnedKcal || 0)} kcal</span>
-          ${w.avgHr ? `<span>♥ ${escapeHTML(w.avgHr)} bpm</span>` : ''}
+          <span>${escapeHTML(w.durationMin)}m</span>
+          <span>${escapeHTML(w.extraVol || 0)} kg Zusatz</span>
+          <span>${escapeHTML(w.totalVol)} kg Gesamt</span>
+          <span>${escapeHTML(w.burnedKcal || 0)} kcal</span>
+          ${w.avgHr ? `<span>Puls ${escapeHTML(w.avgHr)} bpm</span>` : ''}
         </div>
       </div>
     `;
@@ -1114,7 +1097,7 @@ function renderCalisthenics() {
           <div class="stage-meta">${st.target}</div>
         </div>
         <button class="pill-btn ${done ? 'active' : ''}" onclick="state.caliDone['${st.id}']=!state.caliDone['${st.id}'];persist();renderCalisthenics()">
-          ${done ? '✓ Gemeistert' : 'Offen'}
+          ${done ? 'Gemeistert' : 'Offen'}
         </button>
       </div>
     `;
@@ -1142,102 +1125,6 @@ function startCaliSession() {
   switchTab('workout');
 }
 
-// KNIE & BEINSTABILITÄT + ISOMETRIE-TIMER
-const KNEE_EXERCISES = [
-  { id: 'kn1', name: 'Wall Sit / Spanish Squat (Isometrie)', sets: 4, reps: 45, target: '4 × 45 Sek. · 70° Kniewinkel, 2 Min. Pause (Sehnen-Entlastung)', iso: 45 },
-  { id: 'kn2', name: 'Single-Leg Calf Raise Hold (Isometrie)', sets: 3, reps: 30, target: '3 × 30 Sek. / Seite · Leicht gebeugtes Knie (Soleus)', iso: 30 },
-  { id: 'kn3', name: 'Copenhagen Plank (Isometrie)', sets: 3, reps: 25, target: '3 × 25 Sek. / Seite · Adduktoren & Beinachse', iso: 25 },
-  { id: 'kn4', name: 'Patrick / Poliquin Step-Downs', sets: 3, reps: 12, target: '3 × 12 Wdh. / Seite · 3 Sek. langsam absenken, Knie über 2. Zeh', iso: 0 },
-  { id: 'kn5', name: 'Single-Leg Romanian Deadlift', sets: 3, reps: 10, target: '3 × 10 Wdh. / Seite · Becken parallel, Fußgewölbe aktiv', iso: 0 },
-  { id: 'kn6', name: 'Single-Leg Glute Bridge', sets: 3, reps: 12, target: '3 × 12 Wdh. / Seite · 3 Sek. Peak-Hold gegen Valgus', iso: 0 }
-];
-
-let isoTarget = 45, isoLeft = 45, isoInterval = null, isoDeadline = 0;
-
-function updateIsoDisplay() {
-  const el = $('iso-display');
-  if (!el) return;
-  const m = String(Math.floor(isoLeft / 60)).padStart(2, '0');
-  const s = String(isoLeft % 60).padStart(2, '0');
-  el.textContent = `${m}:${s}`;
-}
-
-function setIsoPreset(sec) {
-  clearInterval(isoInterval);
-  isoInterval = null;
-  isoTarget = sec;
-  isoLeft = sec;
-  if ($('iso-start-btn')) $('iso-start-btn').textContent = 'Start';
-  updateIsoDisplay();
-}
-
-function tickIso() {
-  isoLeft = Math.max(0, Math.ceil((isoDeadline - Date.now()) / 1000));
-  if (isoLeft <= 0) {
-    clearInterval(isoInterval);
-    isoInterval = null;
-    navigator.vibrate?.([250, 100, 250]);
-    $('iso-start-btn').textContent = 'Start';
-    isoLeft = isoTarget;
-  }
-  updateIsoDisplay();
-}
-function toggleIsoTimer() {
-  const btn = $('iso-start-btn');
-  if (isoInterval) {
-    tickIso();
-    if (isoInterval) { clearInterval(isoInterval); isoInterval = null; }
-    if (btn) btn.textContent = 'Start';
-    return;
-  }
-  if (btn) btn.textContent = 'Pause';
-  isoDeadline = Date.now() + isoLeft * 1000;
-  isoInterval = setInterval(tickIso, 250);
-}
-
-function resetIsoTimer() { setIsoPreset(isoTarget); }
-
-function renderKneePlan() {
-  $('knee-plan-list').innerHTML = KNEE_EXERCISES.map(ex => {
-    const done = !!state.kneeDone[ex.id];
-    const timerBtn = ex.iso > 0 ? `<button class="pill-btn" onclick="setIsoPreset(${ex.iso})">⏱ ${ex.iso}s</button>` : '';
-    return `
-      <div class="stage-card ${done ? 'done' : ''}">
-        <div>
-          <strong>${escapeHTML(ex.name)}</strong>
-          <div class="stage-meta">${ex.target}</div>
-        </div>
-        <div class="row" style="gap:5px;">
-          ${timerBtn}
-          <button class="pill-btn ${done ? 'active' : ''}" onclick="state.kneeDone['${ex.id}']=!state.kneeDone['${ex.id}'];persist();renderKneePlan()">
-            ${done ? '✓' : 'Check'}
-          </button>
-        </div>
-      </div>
-    `;
-  }).join('');
-}
-
-function startKneeSession() {
-  if (!canStartWorkout()) return;
-  liveHrSamples = [];
-  activeWorkout = {
-    name: 'Knie & Beinstabilität',
-    isEmom: false,
-    startedAt: Date.now(),
-    exercises: KNEE_EXERCISES.map(ex => ({
-      name: ex.name,
-      unit: ex.iso > 0 ? 'seconds' : 'reps',
-      useBw: true,
-      kg: 0,
-      sets: Array.from({ length: ex.sets }, () => ({ reps: ex.reps, done: false }))
-    }))
-  };
-  persist();
-  switchTab('workout');
-}
-
-// KALORIEN
 function getTodayFoods() {
   const k = todayKey();
   if (!state.cals[k]) state.cals[k] = [];
@@ -1250,88 +1137,11 @@ function getTodayBurned() {
   return state.burned[k];
 }
 
-function addManualFood() {
-  const item = $('food-name').value.trim() || 'Mahlzeit';
-  const kcal = parseInt($('food-kcal').value) || 0;
-  const protein = parseInt($('food-prot').value) || 0;
-  if (kcal <= 0) return alert('Bitte Kalorien (kcal) eingeben.');
-
-  getTodayFoods().unshift({ item, kcal, protein });
-  $('food-name').value = '';
-  $('food-kcal').value = '';
-  $('food-prot').value = '';
-  persist();
-  renderCalories();
-}
-
-function addManualBurn() {
-  const label = $('burn-label').value.trim() || 'Aktivität / Sport';
-  const kcal = parseInt($('burn-kcal').value) || 0;
-  if (kcal <= 0) return;
-  getTodayBurned().unshift({ id: Date.now(), label, kcal });
-  $('burn-label').value = '';
-  $('burn-kcal').value = '';
-  persist();
-  renderCalories();
-}
-
-function removeFood(idx) { getTodayFoods().splice(idx, 1); persist(); renderCalories(); }
-function removeBurn(idx) { getTodayBurned().splice(idx, 1); persist(); renderCalories(); }
-
-function renderCalories() {
-  const foods = getTodayFoods();
-  const burns = getTodayBurned();
-  const eaten = foods.reduce((a, b) => a + Number(b.kcal || 0), 0);
-  const activeBurn = burns.reduce((a, b) => a + Number(b.kcal || 0), 0);
-  const prot = foods.reduce((a, b) => a + Number(b.protein || 0), 0);
-  const target = calcDailyTarget() + activeBurn;
-  const remaining = target - eaten;
-
-  $('cal-eaten').textContent = eaten;
-  $('cal-burned').textContent = activeBurn;
-  $('cal-rem').textContent = remaining;
-  $('cal-rem').style.color = remaining >= 0 ? 'var(--accent)' : 'var(--danger)';
-  $('cal-macros').textContent = `Tagesziel inkl. Aktivität: ${target} kcal · Protein gesamt: ${prot}g`;
-
-  $('food-list').innerHTML = foods.map((item, idx) => `
-    <div class="card" style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center;">
-      <div>
-        <strong>${escapeHTML(item.item)}</strong>
-        ${item.protein ? `<div style="font-size:0.8rem;color:var(--muted);">Protein: ${escapeHTML(item.protein)}g</div>` : ''}
-      </div>
-      <div class="row">
-        <span style="font-weight:700;color:var(--accent);">${escapeHTML(item.kcal)} kcal</span>
-        <button class="btn btn-ghost btn-sm" onclick="removeFood(${idx})">✕</button>
-      </div>
-    </div>
-  `).join('') || `<div class="card" style="color:var(--muted);">Heute noch keine Mahlzeiten eingetragen.</div>`;
-
-  $('burn-list').innerHTML = burns.map((b, idx) => `
-    <div class="card" style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center;">
-      <span>${escapeHTML(b.label)}</span>
-      <div class="row">
-        <span style="font-weight:700;color:var(--accent);">-${escapeHTML(b.kcal)} kcal</span>
-        <button class="btn btn-ghost btn-sm" onclick="removeBurn(${idx})">✕</button>
-      </div>
-    </div>
-  `).join('') || `<div class="card" style="color:var(--muted);">Keine aktiven Kalorien eingetragen.</div>`;
-}
-
-// SETUP & BACKUP
-function selectAccent(hex) {
-  state.cfg.accent = hex;
-  applyAccent(hex);
-  persist();
-}
-
 function loadSettingsUI() {
   $('cfg-gender').value = state.cfg.gender || 'm';
   $('cfg-age').value = state.cfg.age || 28;
   $('cfg-height').value = state.cfg.height || 180;
   $('cfg-weight').value = state.cfg.weight || 80;
-  $('cfg-activity').value = state.cfg.activity || 1.55;
-  $('cfg-goal').value = state.cfg.goalOverride || '';
-  $('calc-tdee-info').textContent = `Berechneter Tagesbedarf: ${calcDailyTarget()} kcal`;
 }
 
 function saveSettings() {
@@ -1340,8 +1150,6 @@ function saveSettings() {
   cfg.age = parseInt($('cfg-age').value) || 28;
   cfg.height = parseInt($('cfg-height').value) || 180;
   cfg.weight = parseFloat($('cfg-weight').value) || 80;
-  cfg.activity = parseFloat($('cfg-activity').value) || 1.55;
-  cfg.goalOverride = parseInt($('cfg-goal').value) || 0;
   try { state.cfg = normalizeCfg(cfg); } catch { return alert('Bitte gültige Körperdaten und Einstellungen eingeben.'); }
   persist();
   loadSettingsUI();
@@ -1365,7 +1173,8 @@ function validateBackup(raw) {
       (raw.caliDone !== undefined && !isObject(raw.caliDone)) ||
       (raw.kneeDone !== undefined && !isObject(raw.kneeDone)) ||
       !liveValid(raw.activeWorkout ?? null)) throw new Error('Ungültige Backup-Struktur');
-  return {...raw, cfg: normalizeCfg(raw.cfg), caliDone: raw.caliDone ?? {}, kneeDone: raw.kneeDone ?? {}};
+  if (raw.habits !== undefined && !validHabits(raw.habits)) throw new Error('Ungültige Routinen');
+  return {...raw, habits: raw.habits ?? state.habits, cfg: normalizeCfg(raw.cfg), caliDone: raw.caliDone ?? {}, kneeDone: raw.kneeDone ?? {}};
 }
 function importBackup() {
   const raw = prompt('JSON-Backup hier einfügen:');
@@ -1387,13 +1196,19 @@ function importBackup() {
 // INIT
 if (activeWorkout) {
   const knownTimed = new Set([
+    'Wall Sit / Spanish Squat (Isometrie)', 'Single-Leg Calf Raise Hold (Isometrie)', 'Copenhagen Plank (Isometrie)',
     ...Object.values(CALI_SKILLS).flatMap(skill => skill.stages.filter(st => st.target.includes('Sek.')).map(st => st.name)),
-    ...KNEE_EXERCISES.filter(ex => ex.iso > 0).map(ex => ex.name)
   ]);
   activeWorkout.exercises.forEach(ex => { if (!ex.unit && knownTimed.has(ex.name)) ex.unit = 'seconds'; });
 }
 if (migrationWarnings.length) alert('Einige lokale Daten konnten nicht gelesen werden. Originale wurden unter sf_recovery_* gesichert: ' + migrationWarnings.join(', '));
-applyAccent(state.cfg.accent);
 updatePinnedEmomBar();
 if (activeWorkout) switchTab('workout');
-else renderHistory();
+else switchTab('habits');
+
+// Follow local midnight when today was selected, keeping past dates open for edits.
+function refreshDay() {
+  if (lastToday !== todayKey()) renderHabits();
+}
+document.addEventListener?.('visibilitychange', refreshDay);
+setInterval(refreshDay, 30000);

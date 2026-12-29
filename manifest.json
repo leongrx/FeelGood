@@ -4,9 +4,9 @@
   "start_url": "/FeelGood/",
   "scope": "/FeelGood/",
   "display": "standalone",
-  "background_color": "#060913",
-  "theme_color": "#060913",
-  "description": "Workout & KI-Kalorien Tracker",
+  "background_color": "#f7f5eb",
+  "theme_color": "#f7f5eb",
+  "description": "Routinen, Training und Fortschritte",
   "icons": [
     {
       "src": "https://cdn-icons-png.flaticon.com/512/2964/2964514.png",
