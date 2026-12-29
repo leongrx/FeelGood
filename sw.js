@@ -1,5 +1,5 @@
-const CACHE = 'feelgood-shell-v7.0';
-const shell = ['index.html', 'style.css?v=7.0', 'app.js?v=7.0', 'manifest.json']
+const CACHE = 'feelgood-shell-v7.0.1';
+const shell = ['index.html', 'style.css?v=7.0.1', 'app.js?v=7.0.1', 'manifest.json']
   .map(path => new URL(path, self.registration.scope).href);
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(shell)).then(() => self.skipWaiting()));

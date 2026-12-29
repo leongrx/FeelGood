@@ -23,6 +23,19 @@ const path = require('node:path');
     page.on('dialog',d=>d.accept());
     const url = 'http://127.0.0.1:'+server.address().port+'/FeelGood/';
     await page.goto(url);
+    await page.locator('#nav-setup').click();
+    for (const width of [320,390,768]) {
+      await page.setViewportSize({width,height:844});
+      for (const mode of ['studio','swiss','sport']) {
+        await page.locator('#design-'+mode).check();
+        for (const tab of ['habits','workout','history','calisthenics','setup']) {
+          await page.locator('#nav-'+tab).click();
+          assert.equal(await page.evaluate(()=>document.documentElement.dataset.design),mode);
+          assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true,mode+' '+width+' '+tab);
+        }
+      }
+    }
+    await page.setViewportSize({width:390,height:844});
     await page.waitForFunction(()=>navigator.serviceWorker.controller);
     for(const tab of ['workout','calisthenics','habits','setup','history']) {
       await page.locator('#nav-'+tab).click();
@@ -40,6 +53,7 @@ const path = require('node:path');
     // Same deployed shell and existing localStorage survive offline reload.
     await context.setOffline(true);
     await page.reload();
+    assert.equal(await page.evaluate(()=>document.documentElement.dataset.design),'sport');
     assert.equal(await page.evaluate(()=>APP_VERSION),'v7.0');
     assert.equal(await page.evaluate(()=>state.history.length),1);
     assert.equal(await page.locator('.counter strong').first().textContent(),'2');

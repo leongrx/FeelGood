@@ -2,7 +2,7 @@ const APP_VERSION = 'v7.0';
 const GITHUB_REPO = 'leongrx/FeelGood';
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js?v=7.0').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=7.0.1').catch(() => {});
 }
 
 const $ = id => document.getElementById(id);
@@ -323,7 +323,7 @@ async function connectGarminHR() {
           liveEl.textContent = `Puls ${hr}`;
         }
         const stEl = $('garmin-status');
-        if (stEl) stEl.innerHTML = `Verbunden mit <b>${escapeHTML(device.name || 'Garmin Forerunner')}</b> · Live-Puls: <b style="color:#ef4444;">${hr} bpm</b>`;
+        if (stEl) stEl.innerHTML = `Verbunden mit <b>${escapeHTML(device.name || 'Garmin Forerunner')}</b> · Live-Puls: <b style="color:var(--danger);">${hr} bpm</b>`;
       }
     });
 
@@ -1193,7 +1193,28 @@ function importBackup() {
   }
 }
 
+// Appearance is device-specific and independent of profile and backup changes.
+const designColors = {studio:'#f7f5eb',sport:'#101518',swiss:'#ffffff'};
+function applyDesign(mode) {
+  const selected = Object.hasOwn(designColors, mode) ? mode : 'studio';
+  document.documentElement.dataset.design = selected;
+  $('theme-color').content = designColors[selected];
+  for (const key of Object.keys(designColors)) $('design-' + key).checked = key === selected;
+}
+function setDesign(mode) {
+  if (!Object.hasOwn(designColors, mode)) return;
+  const previous = document.documentElement.dataset.design;
+  try { localStorage.setItem('sf_design', mode); }
+  catch {
+    applyDesign(previous);
+    alert('Design konnte nicht gespeichert werden. Bitte Gerätespeicher prüfen.');
+    return;
+  }
+  applyDesign(mode);
+}
+
 // INIT
+applyDesign(localStorage.getItem('sf_design'));
 if (activeWorkout) {
   const knownTimed = new Set([
     'Wall Sit / Spanish Squat (Isometrie)', 'Single-Leg Calf Raise Hold (Isometrie)', 'Copenhagen Plank (Isometrie)',

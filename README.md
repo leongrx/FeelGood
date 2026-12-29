@@ -13,3 +13,7 @@ Die Routinen liegen lokal unter `sf_habits` und sind im JSON-Export enthalten. �
 ## Tests
 
 `node --test tests/regression.test.cjs` (Node 20+). Für den optionalen Browser-Test Playwright und Chromium installieren und `CHROMIUM_PATH=/pfad/zu/chromium node tests/browser-smoke.cjs` ausführen.
+
+## Design
+
+Unter Setup → Design lässt sich jederzeit zwischen Studio, Sport und Swiss wechseln. Die Auswahl wird sofort übernommen und pro Browser unter `sf_design` gespeichert. Sie bleibt bei einem Profilimport erhalten. Studio ist die Standardeinstellung.

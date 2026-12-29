@@ -19,7 +19,7 @@ function setup(initial = {}) {
   };
   const ctx=vm.createContext({
     Date: MockDate,
-    document:{getElementById:get,documentElement:{style:{setProperty(){}}},querySelectorAll:()=>[]},
+    document:{getElementById:get,documentElement:{dataset:{},style:{setProperty(){}}},querySelectorAll:()=>[]},
     localStorage:{getItem:k=>values.has(k)?values.get(k):null,setItem:(k,v)=>values.set(k,String(v)),removeItem:k=>values.delete(k)},
     navigator:{},alert:x=>alerts.push(x),confirm:()=>confirm,prompt:()=>prompt,
     location:{reload:()=>reloads++},setInterval:()=>nextTimer++,clearInterval:()=>{}
@@ -96,7 +96,7 @@ test('service worker caches only app shell, preserves other caches and serves of
   const ctx=vm.createContext({
     URL,Response,
     self:{registration:{scope:'https://example.test/FeelGood/'},addEventListener:(name,fn)=>listeners[name]=fn,skipWaiting:()=>{},clients:{claim:()=>{}}},
-    caches:{open:async()=>cache,keys:async()=>['feelgood-shell-old','another-app','feelgood-shell-v7.0'],delete:async key=>deleted.push(key)},
+    caches:{open:async()=>cache,keys:async()=>['feelgood-shell-old','another-app','feelgood-shell-v7.0.1'],delete:async key=>deleted.push(key)},
     fetch:async()=>{if(offline)throw Error('offline');return {ok:true,body:'fresh'};}
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../sw.js'),'utf8'),ctx);
@@ -141,4 +141,32 @@ test('legacy backup leaves habits intact and bad routine data rejected',()=>{
 test('five text tabs and no retired screens',()=>{
   assert.equal([...ids].filter(k=>k.startsWith('nav-')).length,5);
   assert.doesNotMatch(html,/view-knee|view-calories|class="ico"|\p{Extended_Pictographic}/u);
+});
+test('design switches immediately across all three modes and survives restart',()=>{
+  let t=setup();
+  assert.equal(t.run('document.documentElement.dataset.design'),'studio');
+  for(const mode of ['sport','swiss','studio']){
+    t.run('setDesign("'+mode+'")');
+    assert.equal(t.run('document.documentElement.dataset.design'),mode);
+    assert.equal(t.values.get('sf_design'),mode);
+    t=setup(Object.fromEntries(t.values));
+    assert.equal(t.run('document.documentElement.dataset.design'),mode);
+    for(const id of ['studio','sport','swiss']) assert.equal(t.get('design-'+id).checked,id===mode);
+    assert.equal(t.get('theme-color').content,t.run('designColors.'+mode));
+  }
+});
+test('unknown mode falls back and importing a profile preserves local appearance',()=>{
+  const t=setup({sf_design:'invalid'});
+  assert.equal(t.get('design-studio').checked,true);
+  t.run('setDesign("sport");setDesign("unknown")');
+  t.setPrompt(JSON.stringify(t.json('state')));t.run('importBackup()');
+  assert.equal(t.values.get('sf_design'),'sport');
+  assert.equal(t.reloads(),1);
+});
+test('failed save restores previous design without changing routines',()=>{
+  const t=setup({sf_design:'swiss'});
+  t.run('countHabit(0,1);localStorage.setItem=()=>{throw Error("full")};setDesign("sport")');
+  assert.equal(t.get('design-swiss').checked,true);
+  assert.equal(t.run('habitStats(state.habits[0]).count'),1);
+  assert.match(t.alerts.at(-1),/Design/);
 });

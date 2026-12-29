@@ -195,3 +195,78 @@ summary::-webkit-details-marker {display:none}
 #habit-name {flex:1}
 #habit-rows h3 {line-height:1.25}
 #habit-week button:disabled {color:var(--muted)}
+
+/* Device appearance. Samples retain their own palette in every mode. */
+.designs {margin:0 0 24px;padding:0;border:0}
+.designs legend {padding:0;margin-bottom:12px;font-weight:650}
+.design-options {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.design-options label {position:relative;cursor:pointer}
+.design-options input {position:absolute;inset:auto 10px 12px auto;width:17px;height:17px;padding:0;margin:0;accent-color:#18533e;cursor:pointer}
+.sample {display:flex;flex-direction:column;justify-content:center;padding:16px 12px 40px;min-height:135px;border:1px solid #838982;border-radius:8px;line-height:1.2}
+.sample b {font-size:clamp(20px,4vw,27px);letter-spacing:-.04em}
+.sample small {color:inherit;margin-top:6px}
+.sample.studio {background:#f7f5eb;color:#18533e}
+.studio b {font-family:Georgia,serif;font-style:italic}
+.sample.sport {background:#101518;color:#b9ec89}
+.sport b {text-transform:uppercase;font-weight:850;font-style:italic}
+.sample.swiss {background:#fff;color:#161616;border-radius:0}
+.swiss b {color:#b72b18;font-family:Helvetica,Arial,sans-serif;font-weight:800}
+.design-options input:checked + .sample {outline:2px solid var(--text);outline-offset:2px}
+.design-options input:focus-visible + .sample {outline:3px solid var(--rust);outline-offset:3px}
+@media(max-width:480px) {
+  .design-options {grid-template-columns:1fr;gap:10px}
+  .sample {min-height:62px;padding:12px 40px 12px 14px;flex-direction:row;align-items:center;justify-content:space-between;gap:8px}
+  .sample small {margin:0;text-align:right}
+  .design-options input {top:50%;transform:translateY(-50%);right:12px}
+}
+.set-row.done .chk {color:white}
+.routine {flex-wrap:wrap}
+.counter {margin-left:auto}
+.nav {padding-bottom:env(safe-area-inset-bottom,0px)}
+:root[data-design=sport] {
+  color-scheme:dark;
+  --bg:#101518;--surface:#192126;--surface-2:#232e33;--border:#364347;
+  --text:#f2f6f5;--muted:#a9b9be;--accent:#b9ec89;--accent-soft:#253c2c;
+  --rust:#b9ec89;--danger:#ffad98;--ok:#b9ec89;
+}
+[data-design=sport] :is(h1,h2,.topbar-title) {font-family:system-ui,sans-serif;font-weight:850;letter-spacing:-.045em;line-height:1.1}
+[data-design=sport] .topbar-title {text-transform:uppercase;font-style:italic;font-size:24px}
+[data-design=sport] h1 {font-size:clamp(26px,5.5vw,40px);margin:8px 0 16px}
+[data-design=sport] :is(.topbar,.summary) {border-color:var(--border)}
+[data-design=sport] .topbar {height:60px}
+[data-design=sport] :is(.card,.routine,.report) {background:var(--surface);padding:14px;border:0;border-radius:12px;margin:0 0 8px}
+[data-design=sport] .summary {border:0;font:13px/1.5 ui-monospace,monospace}
+[data-design=sport] .routine {padding:12px}
+[data-design=sport] :is(.routine small,.counter strong,.stat-val,.pill,.reportrow b) {font-family:ui-monospace,monospace}
+[data-design=sport] :is(input,select,.btn-ghost) {border-color:#495a60}
+[data-design=sport] :is(.btn:not(.btn-soft,.btn-danger,.btn-ghost),.counter button.log,.set-row.done .chk) {color:var(--bg)}
+[data-design=sport] .btn-danger {background:#462a24}
+[data-design=sport] #habit-week b {font:700 20px/1.3 ui-monospace,monospace}
+[data-design=sport] #habit-week [aria-pressed=true] {background:var(--accent)}
+[data-design=sport] .meter {background:#637575;position:relative}
+[data-design=sport] .meter::before {content:"";display:block;width:var(--fill);height:100%;background:var(--accent)}
+[data-design=sport] [aria-pressed=true] .meter::before {background:#101518}
+[data-design=sport] .nav {background:var(--surface)}
+[data-design=sport] .nav .active {background:var(--accent-soft)}
+:root[data-design=swiss] {
+  --bg:#ffffff;--surface:white;--surface-2:#f2f2ef;--border:#ccc;
+  --text:#141414;--muted:#565656;--accent:#b72b18;--accent-soft:#ffebe5;
+  --rust:#b72b18;--danger:#95220e;--ok:#126540;
+}
+[data-design=swiss] body {font-family:"Helvetica Neue",Helvetica,Arial,sans-serif}
+[data-design=swiss] :is(h1,h2,.topbar-title,#habit-week b) {font-family:inherit;font-weight:800;letter-spacing:-.055em;font-style:normal}
+[data-design=swiss] .topbar {border-bottom:4px solid}
+[data-design=swiss] h1 {font-size:clamp(32px,7vw,56px);line-height:1;margin:20px 0 28px}
+[data-design=swiss] :is(.card,.summary,.manage,.report) {border-color:var(--text)}
+[data-design=swiss] :is(.btn,.counter button.log,.logged .counter,.pill,.pill-btn,.stage-card,.stat-box,.report,.bar-fill,.chk,.set-row,.live-bar,.modal-sheet,input,select),
+[data-design=swiss] #habit-week button {border-radius:0}
+[data-design=swiss] #habit-week [aria-pressed=true] {background:var(--accent)}
+[data-design=swiss] .routine {padding:20px 0}
+[data-design=swiss] .routine h3 {font-size:18px;letter-spacing:-.04em}
+[data-design=swiss] .nav {border-top:2px solid var(--text)}
+[data-design=swiss] .nav .active {background:var(--text);border-color:var(--text);color:white}
+[data-design=swiss] .reportrow b {color:white}
+[data-design=swiss] .strip .hit {background:#ff7057;color:#141414}
+[data-design=swiss] .strip .rest {background:#ccc;color:#141414}
+[data-design=swiss] .meter {background:#ddd}
+[data-design=swiss] .meter::before {content:"";display:block;width:var(--fill);height:100%;background:var(--text)}
