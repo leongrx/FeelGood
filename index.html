@@ -9,10 +9,7 @@
   <meta name="theme-color" content="#0b0e14">
   <title>FeelGood Fitness</title>
   <link rel="manifest" href="manifest.json">
-  <script>
-    const ts = Date.now();
-    document.write('<link rel="stylesheet" href="style.css?v=' + ts + '">');
-  </script>
+  <link rel="stylesheet" href="style.css?v=6.1">
 </head>
 <body>
 
@@ -319,6 +316,8 @@
           <button class="btn btn-ghost" onclick="exportBackup()">JSON Export</button>
           <button class="btn btn-ghost" onclick="importBackup()">JSON Import</button>
         </div>
+        <div class="row" style="margin-top:8px;"><button class="btn btn-ghost btn-sm" onclick="exportBackup(true)">Wiederherstellungskopie exportieren</button>
+        </div>
       </div>
     </div>
 
@@ -363,8 +362,6 @@
     </button>
   </div>
 
-  <script>
-    document.write('<script src="app.js?v=' + ts + '"><\/script>');
-  </script>
+  <script src="app.js?v=6.1"></script>
 </body>
 </html>
