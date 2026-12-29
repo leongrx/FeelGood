@@ -16,7 +16,7 @@
       if (['studio','sport','swiss'].includes(mode)) document.documentElement.dataset.design = mode;
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=7.0.1">
+  <link rel="stylesheet" href="style.css?v=7.1">
 </head>
 <body>
 
@@ -31,14 +31,9 @@
   <!-- IMMER OBEN ANGEPINNTE EMOM / TIMER LEISTE -->
   <div id="pinned-emom-bar" class="pinned-bar hidden">
     <div class="row" style="gap:8px;">
-      <span class="pill" id="pinned-emom-clock">EMOM 60s</span>
+      <span class="pill" id="pinned-emom-clock">EMOM</span>
       <span id="pinned-workout-clock" style="font-size:0.85rem;color:var(--muted);font-variant-numeric:tabular-nums;">00:00</span>
       <span id="pinned-hr-live" class="hidden" style="font-size:0.82rem;color:var(--danger);font-weight:700;">Puls</span>
-    </div>
-    <div class="row" style="gap:5px;">
-      <button class="btn btn-ghost btn-sm" onclick="setEmomCycle(45)">45s</button>
-      <button class="btn btn-ghost btn-sm" onclick="setEmomCycle(60)">60s</button>
-      <button class="btn btn-soft btn-sm" id="pinned-emom-toggle" onclick="toggleEmomTimer()">Start</button>
     </div>
   </div>
 
@@ -52,7 +47,7 @@
       <div class="summary" id="habit-summary" aria-live="polite"></div>
       <div id="habit-rows"></div>
       <details class="manage"><summary>Routinen bearbeiten</summary>
-        <form onsubmit="event.preventDefault(); addHabit()" class="row"><input aria-label="Neue Routine" id="habit-name" maxlength="70" placeholder="Neue Routine" required><button class="btn btn-sm">Anlegen</button></form>
+        <form onsubmit="event.preventDefault(); addHabit()" class="row"><input aria-label="Neue Routine" id="habit-name" maxlength="70" placeholder="Neue Routine" required><select id="habit-type" aria-label="Einheit"><option value="reps">Wiederholungen</option><option value="seconds">Dauer (Sek.)</option><option value="check">Erledigt</option></select><button class="btn btn-sm">Anlegen</button></form>
         <div id="habit-admin"></div>
       </details>
       <section class="report"><h2>Deine Woche</h2><div id="habit-report"></div></section>
@@ -102,9 +97,9 @@
         <div class="live-bar">
           <div>
             <div id="live-title" style="font-weight:700;font-size:1.05rem;">Workout</div>
-            <div style="font-size:0.8rem;color:var(--muted);">
-              Verbrauch: <span id="live-kcal" style="color:var(--accent);font-weight:700;">~0 kcal</span>
-              <span id="live-kcal-mode" style="font-size:0.72rem;">(MET)</span>
+            <div id="live-kcal-row" class="hidden" style="font-size:0.8rem;color:var(--muted);">
+              Aktive Kalorien: <span id="live-kcal" style="color:var(--accent);font-weight:700;"></span>
+              <span id="live-kcal-mode" style="font-size:0.72rem;"></span>
             </div>
           </div>
           <div class="pill" id="live-timer">00:00</div>
@@ -229,7 +224,7 @@
           </div>
         </div>
 
-        <button class="btn" onclick="saveSettings()">Einstellungen speichern</button>
+        <button class="btn profile-save" onclick="saveSettings()">Einstellungen speichern</button>
       </div>
 
       <div class="card">
@@ -263,6 +258,6 @@
   </div>
 
 <nav class="nav" aria-label="Hauptmenü"><button id="nav-habits" onclick="switchTab('habits')">Routinen</button><button id="nav-workout" onclick="switchTab('workout')">Training</button><button id="nav-history" onclick="switchTab('history')">Verlauf</button><button id="nav-calisthenics" onclick="switchTab('calisthenics')">Skills</button><button id="nav-setup" onclick="switchTab('setup')">Setup</button></nav>
-  <script src="app.js?v=7.0.1"></script>
+  <script src="app.js?v=7.1"></script>
 </body>
 </html>
