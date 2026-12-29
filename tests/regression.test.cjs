@@ -39,7 +39,7 @@ test('unchecked sets cannot save an empty workout',()=>{
   assert.match(t.alerts.at(-1),/Satz abhaken/);
 });
 test('only checked sets count, linked calorie record deleted without unrelated burn',()=>{
-  const t=setup();t.run('startFromTemplate(0);toggleSetDone(0,0);finishWorkout()');
+  const t=setup();t.run('startFromTemplate(0);toggleSetDone(0,0);recordPulse(100);recordPulse(100,Date.now()+10000);finishWorkout()');
   assert.equal(t.run('state.history[0].totalVol'),500);
   assert.equal(t.run('state.history[0].exercises[0].sets.length'),1);
   assert.equal(t.run('state.history[0].id === getTodayBurned()[0].workoutId'),true);
@@ -48,13 +48,13 @@ test('only checked sets count, linked calorie record deleted without unrelated b
   assert.equal(t.run('getTodayBurned().length'),1);assert.equal(t.run('getTodayBurned()[0].id'),42);
 });
 test('legacy unique workout burn matched conservatively and unrelated burn preserved',()=>{
-  const t=setup();t.run('startFromTemplate(0);toggleSetDone(0,0);finishWorkout();state.history[0].id=Date.now();getTodayBurned()[0].id=Date.now();delete getTodayBurned()[0].workoutId;getTodayBurned().push({id:Date.now(),label:"Manuell",kcal:100});deleteHistoryItem(0)');
+  const t=setup();t.run('startFromTemplate(0);toggleSetDone(0,0);recordPulse(100);recordPulse(100,Date.now()+10000);finishWorkout();state.history[0].id=Date.now();getTodayBurned()[0].id=Date.now();delete getTodayBurned()[0].workoutId;getTodayBurned().push({id:Date.now(),label:"Manuell",kcal:100});deleteHistoryItem(0)');
   assert.equal(t.run('getTodayBurned().length'),1);
 });
 test('declining new session preserves active workout; accepted overwrite clears HR',()=>{
-  const t=setup();t.run('startEmptyWorkout();liveHrSamples=[150]');t.setConfirm(false);t.run('startCaliSession()');
+  const t=setup();t.run('startEmptyWorkout();recordPulse(150);recordPulse(150,Date.now()+1000)');t.setConfirm(false);t.run('startCaliSession()');
   assert.equal(t.run('activeWorkout.name'),'Freies Workout');t.setConfirm(true);t.run('startCaliSession()');
-  assert.equal(t.run('activeWorkout.name'),'Calisthenics: Handstand');assert.equal(t.run('liveHrSamples.length'),0);
+  assert.equal(t.run('activeWorkout.name'),'Calisthenics: Handstand');assert.equal(t.run('getHrStats().seconds'),0);
 });
 test('isometric seconds are not volume, retained as seconds and in templates',()=>{
   const t=setup();t.run('startCaliSession();toggleSetDone(0,0);finishWorkout();saveHistoryAsTemplate(0)');
@@ -86,9 +86,52 @@ test('local dates and week keys include year (TZ Europe/Berlin)',()=>{
   const t=setup();assert.equal(t.run('todayKey()'),'2026-12-30');
   assert.notEqual(t.run('weekKey("2024-01-02T12:00:00")'),t.run('weekKey("2029-01-02T12:00:00")'));
 });
-test('EMOM catches up after delayed timer callbacks',()=>{
-  const t=setup();t.run('startEmptyWorkout();setEmomCycle(45);toggleEmomTimer();');
-  const start=t.run('Date.now()');t.setClock(start+50000);t.run('tickEmom()');assert.equal(t.run('emomSeconds'),40);
+test('EMOM label only, old timer controls removed',()=>{
+  const t=setup();t.run('startFromTemplate(0)');
+  assert.equal(t.get('pinned-emom-clock').textContent,'EMOM');
+  assert.doesNotMatch(html,/pinned-emom-toggle|setEmomCycle|toggleEmomTimer/);
+});
+test('no pulse means no calories in new workout or energy ledger',()=>{
+  const t=setup();t.run('startFromTemplate(0);toggleSetDone(0,0);finishWorkout()');
+  assert.equal(t.run('state.history[0].burnedKcal'),null);
+  assert.equal(t.run('getTodayBurned().length'),0);
+});
+test('only actual HR intervals accumulate, including low HR and excluding gaps',()=>{
+  const t=setup();const start=t.run('Date.now()');
+  t.run('startEmptyWorkout();recordPulse(85)');
+  assert.equal(t.run('getHrStats().seconds'),0);
+  t.setClock(start+10000);t.run('recordPulse(85);updatePulseView()');
+  assert.equal(t.run('getHrStats().seconds'),10);
+  assert.ok(t.run('getHrStats().kcal')>0);
+  assert.match(t.get('live-kcal-mode').textContent,/Puls/);
+  t.setClock(start+30000);t.run('updatePulseView()');
+  assert.equal(t.get('live-kcal').textContent,'');
+  t.run('recordPulse(100)');
+  assert.equal(t.run('getHrStats().seconds'),10);
+  t.setClock(start+40000);t.run('recordPulse(100)');
+  assert.equal(t.run('getHrStats().seconds'),20);
+  const u=setup(Object.fromEntries(t.values));
+  assert.equal(u.run('getHrStats().seconds'),20);
+  u.setClock(start+60000);u.run('recordPulse(100)');
+  assert.equal(u.run('getHrStats().seconds'),20);
+});
+test('routines track units separately and deletion requires confirmation',()=>{
+  const t=setup();t.run('countHabit(0,1,30);countHabit(0,1,45);countHabit(3,1,12)');
+  assert.equal(t.run('measurementSummary(state.habits[0],[todayKey()])'),'75 Sek.');
+  assert.equal(t.run('measurementSummary(state.habits[3],[todayKey()])'),'12 Wdhl.');
+  t.run('setHabitType(0,"reps");countHabit(0,1,8)');
+  assert.equal(t.run('measurementSummary(state.habits[0],[todayKey()])'),'75 Sek. · 8 Wdhl.');
+  t.setConfirm(false);t.run('deleteHabit(0)');assert.equal(t.run('state.habits.length'),5);
+  t.setConfirm(true);t.run('deleteHabit(0)');assert.equal(t.run('state.habits.length'),4);
+  const u=setup(Object.fromEntries(t.values));assert.equal(u.run('state.habits.length'),4);
+});
+test('legacy routine counts preserved without inventing measurement amounts',()=>{
+  const t=setup({sf_habits:JSON.stringify([{name:'Wall Sit',days:{'2026-12-29':2},archived:false}])});
+  assert.equal(t.run('habitType(state.habits[0])'),'seconds');
+  assert.equal(t.run('habitStats(state.habits[0]).count'),2);
+  assert.equal(t.run('measurementSummary(state.habits[0],["2026-12-29"])'),'');
+  t.run('chooseDay("2026-12-29");countHabit(0,1,30);countHabit(0,-1)');
+  assert.equal(t.run('habitStats(state.habits[0]).count'),2);
 });
 test('service worker caches only app shell, preserves other caches and serves offline navigation',async()=>{
   const listeners={}, deleted=[], entries=new Map();let offline=false, precached=[];
@@ -96,7 +139,7 @@ test('service worker caches only app shell, preserves other caches and serves of
   const ctx=vm.createContext({
     URL,Response,
     self:{registration:{scope:'https://example.test/FeelGood/'},addEventListener:(name,fn)=>listeners[name]=fn,skipWaiting:()=>{},clients:{claim:()=>{}}},
-    caches:{open:async()=>cache,keys:async()=>['feelgood-shell-old','another-app','feelgood-shell-v7.0.1'],delete:async key=>deleted.push(key)},
+    caches:{open:async()=>cache,keys:async()=>['feelgood-shell-old','another-app','feelgood-shell-v7.1'],delete:async key=>deleted.push(key)},
     fetch:async()=>{if(offline)throw Error('offline');return {ok:true,body:'fresh'};}
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../sw.js'),'utf8'),ctx);
@@ -110,7 +153,7 @@ test('service worker caches only app shell, preserves other caches and serves of
 });
 test('daily repeats, corrections, weekly totals and pauses survive reload',()=>{
   const t=setup();
-  t.run('countHabit(0,1);countHabit(0,1);pauseHabit(1);chooseDay("2026-12-29");countHabit(0,1)');
+  t.run('countHabit(0,1,30);countHabit(0,1,30);pauseHabit(1);chooseDay("2026-12-29");countHabit(0,1,30)');
   assert.deepEqual(t.json('habitStats(state.habits[0])'),{days:2,count:3});
   assert.match(t.get('habit-report').innerHTML,/2 Tage · 3 Mal/);
   const u=setup(Object.fromEntries(t.values));
@@ -121,7 +164,7 @@ test('daily repeats, corrections, weekly totals and pauses survive reload',()=>{
 });
 test('local dates, future lock and week navigation across year boundary',()=>{
   const t=setup();t.run('chooseDay("2027-01-02")');assert.equal(t.run('selectedDay'),'2026-12-30');
-  t.run('countHabit(0,1);shiftWeek(-1)');assert.equal(t.run('selectedDay'),'2026-12-23');
+  t.run('countHabit(0,1,30);shiftWeek(-1)');assert.equal(t.run('selectedDay'),'2026-12-23');
   assert.doesNotMatch(t.get('habit-report').innerHTML,/1 Mal/);
   t.run('shiftWeek(1)');assert.match(t.get('habit-report').innerHTML,/1 Mal/);
   assert.equal(t.run('offsetDay("2026-12-31",1)'),'2027-01-01');
@@ -133,7 +176,7 @@ test('new routine text escaped, archived records can be restored',()=>{
   t.run('toggleArchive(5)');assert.equal(t.run('habitStats(state.habits[5]).count'),1);
 });
 test('legacy backup leaves habits intact and bad routine data rejected',()=>{
-  const t=setup();t.run('countHabit(2,1)');const backup=t.json('state');delete backup.habits;
+  const t=setup();t.run('countHabit(2,1,30)');const backup=t.json('state');delete backup.habits;
   t.setPrompt(JSON.stringify(backup));t.run('importBackup()');assert.equal(t.run('habitStats(state.habits[2]).count'),1);
   backup.habits=[{name:'bad',days:{'2026-12-23':-1},archived:false}];
   t.setPrompt(JSON.stringify(backup));t.run('importBackup()');assert.equal(t.reloads(),1);
@@ -165,7 +208,7 @@ test('unknown mode falls back and importing a profile preserves local appearance
 });
 test('failed save restores previous design without changing routines',()=>{
   const t=setup({sf_design:'swiss'});
-  t.run('countHabit(0,1);localStorage.setItem=()=>{throw Error("full")};setDesign("sport")');
+  t.run('countHabit(0,1,30);localStorage.setItem=()=>{throw Error("full")};setDesign("sport")');
   assert.equal(t.get('design-swiss').checked,true);
   assert.equal(t.run('habitStats(state.habits[0]).count'),1);
   assert.match(t.alerts.at(-1),/Design/);

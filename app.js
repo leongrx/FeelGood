@@ -1,8 +1,8 @@
-const APP_VERSION = 'v7.0';
+const APP_VERSION = 'v7.1';
 const GITHUB_REPO = 'leongrx/FeelGood';
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js?v=7.0.1').catch(() => {});
+  navigator.serviceWorker.register('sw.js?v=7.1').catch(() => {});
 }
 
 const $ = id => document.getElementById(id);
@@ -70,13 +70,29 @@ const ACCENT_MAP = {
   '#a855f7': 'rgba(168, 85, 247, 0.15)'
 };
 
+const habitUnits = {seconds:'Sek.', reps:'Wdhl.', check:'Mal'};
+function habitType(h) {
+  if (Object.hasOwn(habitUnits,h.type)) return h.type;
+  const name=h.name.toLowerCase();
+  if (/wall.?sit|dehnung/.test(name)) return 'seconds';
+  if (/squat|wadenheben/.test(name)) return 'reps';
+  return 'check';
+}
+function unitOptions(type, prompt=false) {
+  return `${prompt ? '<option value="">Einheit wählen</option>' : ''}` +
+    Object.entries({seconds:'Dauer (Sek.)',reps:'Wiederholungen',check:'Erledigt'}).map(([v,label])=>`<option value="${v}" ${v===type?'selected':''}>${label}</option>`).join('');
+}
 function defaultHabits() {
   return ['Wall Sit','Deep Squat','Kniedehnung an der Wand','Wadenheben einbeinig','Physio-Programm']
-    .map(name => ({name, days: {}, archived: false}));
+    .map(name => ({name, type: habitType({name}), days: {}, archived: false, measures:{}}));
 }
 function validHabits(list) {
   return Array.isArray(list) && list.every(h => isObject(h) && typeof h.name === 'string' &&
     h.name.trim() && typeof h.archived === 'boolean' && isObject(h.days) &&
+    (h.type === undefined || Object.hasOwn(habitUnits,h.type)) &&
+    (h.measures === undefined || (isObject(h.measures) && Object.entries(h.measures).every(([day,entries]) =>
+      Number.isInteger(h.days[day]) && Array.isArray(entries) && entries.length <= h.days[day] &&
+      entries.every(e => isObject(e) && Object.hasOwn(habitUnits,e.unit) && Number.isSafeInteger(e.amount) && e.amount>0)))) &&
     Object.entries(h.days).every(([day,n]) => /^\d{4}-\d{2}-\d{2}$/.test(day) &&
       dateKey(localNoon(day)) === day && (n === 'pause' || (Number.isSafeInteger(n) && n > 0))));
 }
@@ -106,10 +122,20 @@ function saveHabits(change) {
   state.habits = next;
   renderHabits();
 }
-function countHabit(i, delta) {
-  if (selectedDay > todayKey() || state.habits[i].archived) return;
+function countHabit(i, delta, amount) {
+  const habit = state.habits[i];
+  if (!habit || selectedDay > todayKey() || habit.archived) return;
+  const unit = habitType(habit);
+  if (delta>0 && unit !== 'check' && (!Number.isSafeInteger(amount) || amount<=0)) return alert('Bitte eine positive ganze Zahl eingeben.');
   saveHabits(list => {
-    const days = list[i].days;
+    const h = list[i];
+    h.measures ??= {};
+    const entries = h.measures[selectedDay] ?? [];
+    if (delta>0) entries.push({unit,amount:unit==='check'?1:amount});
+    else if (entries.length) entries.pop();
+    if (entries.length) h.measures[selectedDay]=entries;
+    else delete h.measures[selectedDay];
+    const days = h.days;
     const value = days[selectedDay];
     const count = (Number.isInteger(value) ? value : 0) + delta;
     if (count > 0) days[selectedDay] = count;
@@ -124,12 +150,32 @@ function pauseHabit(i) {
     else list[i].days[selectedDay] = 'pause';
   });
 }
+function logHabit(i) {
+  const h=state.habits[i];
+  countHabit(i,1,habitType(h)==='check'?1:Number($('amount-'+i)?.value));
+}
+function setHabitType(i,type) {
+  if (Object.hasOwn(habitUnits,type)) saveHabits(list=>{list[i].type=type;});
+}
+function deleteHabit(i) {
+  const h=state.habits[i];
+  if (h && confirm('„'+h.name+'“ mit allen Einträgen endgültig löschen?')) saveHabits(list=>list.splice(i,1));
+}
+function measurementSummary(h, keys) {
+  const totals={seconds:0,reps:0};
+  for (const k of keys) for(const entry of h.measures?.[k]||[]) {
+    if(entry.unit !== 'check') totals[entry.unit]+=entry.amount;
+  }
+  return Object.entries(totals).filter(([,n])=>n>0).map(([unit,n])=>n+' '+habitUnits[unit]).join(' · ');
+}
 function addHabit() {
   const field = $('habit-name');
   const name = field.value.trim();
   if (!name) return;
   if (state.habits.some(h => h.name.toLowerCase() === name.toLowerCase())) return alert('Schon vorhanden. Prüfe auch das Archiv.');
-  saveHabits(list => list.push({name,days:{},archived:false}));
+  const type=$('habit-type').value || 'check';
+  if (!Object.hasOwn(habitUnits,type)) return;
+  saveHabits(list => list.push({name,type,days:{},archived:false,measures:{}}));
   field.value = '';
 }
 function toggleArchive(i) { saveHabits(list => { list[i].archived = !list[i].archived; }); }
@@ -161,17 +207,28 @@ function renderHabits() {
     const n = h.days[selectedDay] || 0;
     const name = escapeHTML(h.name);
     const total = habitStats(h);
-    return `<article class="routine ${n>0?'logged':''}"><div><h3>${name}</h3>
-      <small>${total.days} Tage · ${total.count} Mal insgesamt</small></div>
-      <div class="counter">${n>0 ? `<button aria-label="${name} weniger" onclick="countHabit(${i},-1)">−</button><strong>${n}</strong><button aria-label="${name} mehr" onclick="countHabit(${i},1)">+</button>` :
-      `<button class="pause" onclick="pauseHabit(${i})">${n==='pause'?'Pause aufheben':'Pause'}</button>
-      ${n==='pause'?'':`<button class="log" onclick="countHabit(${i},1)">Erledigt</button>`}`}</div></article>`;
+    const type=habitType(h);
+    const todayTotal=measurementSummary(h,[selectedDay]);
+    const allTotal=measurementSummary(h,Object.keys(h.days));
+    const label=type==='seconds'?'Sekunden':type==='reps'?'Wiederholungen':'';
+    return `<article class="routine ${n>0?'logged':''}"><div class="routine-title"><h3>${name}</h3>
+      <small>${total.days} Tage · ${total.count} Durchgänge${allTotal?' · '+allTotal:''}</small></div>
+      ${todayTotal?`<div class="routine-today">Ausgewählter Tag: ${todayTotal} · ${n} Durchgänge</div>`:''}
+      <div class="habit-controls">
+        ${n==='pause'? `<button class="pause" onclick="pauseHabit(${i})">Pause aufheben</button>` :
+          `${n>0?`<button class="btn btn-ghost btn-sm" aria-label="${name} letzten Eintrag entfernen" onclick="countHabit(${i},-1)">− ${n}</button>`:`<button class="pause" onclick="pauseHabit(${i})">Pause</button>`}
+          ${type!=='check'?`<input id="amount-${i}" type="number" inputmode="numeric" min="1" step="1" placeholder="${type==='seconds'?'Sekunden':'Wdhl.'}" aria-label="${name} ${label}">`:''}
+          <button class="btn btn-sm log" onclick="logHabit(${i})">${type==='check'?'Erledigt':'Eintragen'}</button>`}
+      </div></article>`;
   }).join('') || '<p>Lege deine erste Routine an.</p>';
-  $('habit-admin').innerHTML = list.map((h,i)=>`<div class="adminrow"><span>${escapeHTML(h.name)}</span><button onclick="toggleArchive(${i})">${h.archived?'Aktivieren':'Archivieren'}</button></div>`).join('');
+  $('habit-admin').innerHTML = list.map((h,i)=>`<div class="adminrow"><span>${escapeHTML(h.name)}</span><div class="habit-admin-actions">
+    <select aria-label="Einheit ${escapeHTML(h.name)}" onchange="setHabitType(${i},this.value)">${unitOptions(habitType(h))}</select>
+    <button onclick="toggleArchive(${i})">${h.archived?'Aktivieren':'Archivieren'}</button><button class="delete-habit" onclick="deleteHabit(${i})">Löschen</button></div></div>`).join('');
   $('habit-report').innerHTML = active.map(h => {
     const stats = habitStats(h,week);
-    return `<div class="reportrow"><span>${escapeHTML(h.name)}</span><b>${stats.days} Tage · ${stats.count} Mal</b>
-      <div class="strip">${week.map(k=>`<span class="${h.days[k]>0?'hit':h.days[k]==='pause'?'rest':''}">${h.days[k]==='pause'?'P':h.days[k]||''}</span>`).join('')}</div></div>`;
+    const sum=measurementSummary(h,week);
+    return `<div class="reportrow"><span>${escapeHTML(h.name)}</span><b>${stats.days} Tage · ${stats.count} Mal${sum?' · '+sum:''}</b>
+      <div class="strip">${week.map(k=>`<span title="${measurementSummary(h,[k])}" class="${h.days[k]>0?'hit':h.days[k]==='pause'?'rest':''}">${h.days[k]==='pause'?'P':h.days[k]||''}</span>`).join('')}</div></div>`;
   }).join('');
 }
 
@@ -200,13 +257,8 @@ let activeWorkout = readStored('sf_live', null, liveValid);
 
 let editingTplIdx = null;
 let timerInterval = null;
-let emomCycle = 60;
-let emomSeconds = 60;
-let emomInterval = null;
-let emomDeadline = 0;
 let chartMetric = 'extraVol';
 let chartRange = '10';
-let liveHrSamples = [];
 let currentHr = 0;
 let garminDevice = null;
 let garminConnecting = false;
@@ -261,26 +313,54 @@ function persist() {
   else localStorage.removeItem('sf_live');
 }
 
-// REALISTISCHE KALORIENBERECHNUNG (inkl. Satzpausen + optional Garmin Live-HR)
-function calcWorkoutCalories(durationMin, extraMovedKg, isEmom, avgHr = 0) {
-  const bw = Number(state.cfg.weight) || 80;
-  const age = Number(state.cfg.age) || 28;
-  const mins = Math.max(durationMin, 1);
-
-  // Wenn Garmin Live-Herzfrequenz aktiv ist -> Keytel-Formel (brutto minus Ruheumsatz)
-  if (avgHr >= 90) {
-    const netPerMin = state.cfg.gender === 'f'
-      ? ((-20.4022 + 0.4472 * avgHr - 0.1263 * bw + 0.074 * age) / 4.184) - 0.9
-      : ((-55.0969 + 0.6309 * avgHr + 0.1988 * bw + 0.2017 * age) / 4.184) - 1.1;
-    return Math.max(10, Math.round(Math.max(2.5, netPerMin) * mins));
+// Calculate only for observed HR intervals. No MET fallback or extrapolation.
+const HR_MAX_GAP_MS = 15000;
+let lastPulseAt = null;
+let previousSample = null;
+function activeKcalPerMinute(hr, cfg = state.cfg) {
+  const {weight, age, gender, height} = cfg;
+  const gross = gender === 'f'
+    ? (-20.4022 + 0.4472 * hr - 0.1263 * weight + 0.074 * age) / 4.184
+    : (-55.0969 + 0.6309 * hr + 0.1988 * weight + 0.2017 * age) / 4.184;
+  const resting = (10 * weight + 6.25 * height - 5 * age + (gender === 'f' ? -161 : 5)) / 1440;
+  return Math.max(0, gross - resting);
+}
+function getHrStats() {
+  const h = activeWorkout?.hrStats;
+  return h && ['kcal','seconds','weightedHr'].every(k => typeof h[k] === 'number' && Number.isFinite(h[k]) && h[k] >= 0)
+    ? h : {kcal:0,seconds:0,weightedHr:0};
+}
+function recordPulse(hr, now = Date.now()) {
+  if (!Number.isFinite(hr) || hr <= 35 || hr >= 230) return;
+  currentHr = hr;
+  lastPulseAt = now;
+  if (!activeWorkout) { previousSample = null; return; }
+  const h = getHrStats();
+  if (previousSample?.workout === activeWorkout) {
+    const dt = now - previousSample.at;
+    if (dt > 0 && dt <= HR_MAX_GAP_MS) {
+      const seconds = dt / 1000;
+      const avg = (hr + previousSample.hr) / 2;
+      h.kcal += (activeKcalPerMinute(hr) + activeKcalPerMinute(previousSample.hr)) / 2 * seconds / 60;
+      h.seconds += seconds;
+      h.weightedHr += avg * seconds;
+    }
   }
-
-  // Netto-MET für Krafttraining / Calisthenics (Ruhe-MET 1.0 bereits abgezogen)
-  const netMet = isEmom ? 4.3 : 3.2;
-  const baseBurn = netMet * bw * (mins / 60);
-  // Moderater Zuschlag nur für bewegtes Zusatzgewicht (nicht auf das gesamte Körpergewicht)
-  const extraLoadBonus = (extraMovedKg / 1000) * 4.5;
-  return Math.round(baseBurn + extraLoadBonus);
+  activeWorkout.hrStats = h;
+  previousSample = {workout:activeWorkout,hr,at:now};
+  // Keep the totals across a reload, without counting the unobserved reload gap.
+  try { localStorage.setItem('sf_live', JSON.stringify(activeWorkout)); } catch {}
+}
+function freshPulse() { return lastPulseAt !== null && Date.now() >= lastPulseAt && Date.now()-lastPulseAt <= HR_MAX_GAP_MS && currentHr > 0; }
+function updatePulseView() {
+  const valid = freshPulse();
+  $('pinned-hr-live').classList.toggle('hidden', !valid);
+  $('pinned-hr-live').textContent = valid ? 'Puls ' + currentHr + ' bpm' : '';
+  const h = getHrStats();
+  const measured = valid && h.seconds > 0;
+  $('live-kcal-row').classList.toggle('hidden', !measured);
+  $('live-kcal').textContent = measured ? Math.round(h.kcal) + ' kcal' : '';
+  $('live-kcal-mode').textContent = measured ? '· aus Puls berechnet' : '';
 }
 
 // GARMIN FORERUNNER 165 (Web Bluetooth Live-HR)
@@ -299,6 +379,9 @@ async function connectGarminHR() {
       if (garminDevice !== device) return;
       garminDevice = null;
       currentHr = 0;
+      lastPulseAt = null;
+      previousSample = null;
+      updatePulseView();
       $('pinned-hr-live').classList.add('hidden');
       $('garmin-ble-btn').textContent = 'Puls';
       $('garmin-status').textContent = 'Nicht verbunden – erneut koppeln.';
@@ -315,20 +398,15 @@ async function connectGarminHR() {
       if ((flags & 1) && val.byteLength < 3) return;
       const hr = (flags & 0x01) ? val.getUint16(1, true) : val.getUint8(1);
       if (hr > 35 && hr < 230) {
-        currentHr = hr;
-        if (activeWorkout) liveHrSamples.push(hr);
-        const liveEl = $('pinned-hr-live');
-        if (liveEl) {
-          liveEl.classList.remove('hidden');
-          liveEl.textContent = `Puls ${hr}`;
-        }
+        recordPulse(hr);
+        updatePulseView();
         const stEl = $('garmin-status');
         if (stEl) stEl.innerHTML = `Verbunden mit <b>${escapeHTML(device.name || 'Garmin Forerunner')}</b> · Live-Puls: <b style="color:var(--danger);">${hr} bpm</b>`;
       }
     });
 
     $('garmin-ble-btn').textContent = 'Verbunden';
-    alert('Garmin Herzfrequenz verbunden! Kalorien werden jetzt über deinen Live-Puls berechnet.');
+    alert('Garmin verbunden. Aktive Kalorien werden nur während empfangener Pulsmessungen berechnet.');
   } catch (err) {
     if (garminDevice?.gatt?.connected) garminDevice.gatt.disconnect();
     garminDevice = null;
@@ -359,51 +437,22 @@ function switchTab(tab) {
 function updatePinnedEmomBar() {
   const bar = $('pinned-emom-bar');
   if (!bar) return;
-  if (activeWorkout || emomInterval) {
+  if (activeWorkout) {
     bar.classList.remove('hidden');
-    $('pinned-emom-clock').textContent = `EMOM ${emomSeconds}s`;
-    $('pinned-emom-toggle').textContent = emomInterval ? 'Stopp' : 'Start';
+    $('pinned-emom-clock').textContent = 'EMOM';
+    $('pinned-emom-clock').classList.toggle('hidden', !activeWorkout?.isEmom);
+    updatePulseView();
   } else {
     bar.classList.add('hidden');
   }
 }
 
-function setEmomCycle(sec) {
-  emomCycle = sec;
-  emomSeconds = sec;
-  if (emomInterval) emomDeadline = Date.now() + sec * 1000;
-  updatePinnedEmomBar();
-}
 
-function toggleEmomTimer() {
-  if (emomInterval) {
-    clearInterval(emomInterval);
-    emomInterval = null;
-    updatePinnedEmomBar();
-    return;
-  }
-  if (activeWorkout) { activeWorkout.isEmom = true; persist(); }
-  emomSeconds = emomCycle;
-  emomDeadline = Date.now() + emomCycle * 1000;
-  emomInterval = setInterval(tickEmom, 250);
-  updatePinnedEmomBar();
-}
-function tickEmom() {
-  const now = Date.now();
-  if (now >= emomDeadline) {
-    emomDeadline += (Math.floor((now - emomDeadline) / (emomCycle * 1000)) + 1) * emomCycle * 1000;
-    navigator.vibrate?.([220, 100, 220]);
-  }
-  emomSeconds = Math.ceil((emomDeadline - now) / 1000);
-  updatePinnedEmomBar();
-}
+
 function canStartWorkout() {
   if (!activeWorkout) return true;
   if (!confirm('Laufendes Workout verwerfen und neues Training starten?')) return false;
   clearInterval(timerInterval);
-  clearInterval(emomInterval);
-  emomInterval = null;
-  emomSeconds = emomCycle;
   return true;
 }
 
@@ -549,7 +598,7 @@ function deleteTemplate(idx) {
 
 function startFromTemplate(idx) {
   if (!canStartWorkout()) return;
-  liveHrSamples = [];
+  previousSample = null;
   const tpl = state.templates[idx];
   activeWorkout = {
     name: tpl.name,
@@ -569,7 +618,7 @@ function startFromTemplate(idx) {
 
 function startEmptyWorkout() {
   if (!canStartWorkout()) return;
-  liveHrSamples = [];
+  previousSample = null;
   activeWorkout = { name: 'Freies Workout', isEmom: false, startedAt: Date.now(), exercises: [] };
   persist();
   renderWorkoutTab();
@@ -577,9 +626,7 @@ function startEmptyWorkout() {
 
 function renderLiveExercises() {
   const bw = Number(state.cfg.weight) || 80;
-  const sec = Math.max(60, Math.floor((Date.now() - activeWorkout.startedAt) / 1000));
-  $('live-kcal').textContent = `~${calcLiveCalories(sec)} kcal`;
-  $('live-kcal-mode').textContent = usesHrEstimate() ? '(Garmin HR)' : '(MET)';
+  updatePulseView();
 
   $('live-exercises').innerHTML = activeWorkout.exercises.map((ex, eIdx) => {
     const useBw = ex.useBw !== false;
@@ -688,19 +735,7 @@ function removeLiveEx(eIdx) {
   renderLiveExercises();
 }
 
-function usesHrEstimate() { return liveHrSamples.length > 0 && liveHrSamples.reduce((a,b) => a+b,0)/liveHrSamples.length >= 90; }
-function calcLiveCalories(elapsedSec) {
-  let extraMoved = 0;
-  activeWorkout.exercises.forEach(ex => {
-    ex.sets.forEach(s => {
-      if (s.done && !timed(ex)) extraMoved += Number(ex.kg || 0) * Number(s.reps || 0);
-    });
-  });
-  const avgHr = liveHrSamples.length
-    ? Math.round(liveHrSamples.reduce((a, b) => a + b, 0) / liveHrSamples.length)
-    : 0;
-  return calcWorkoutCalories(elapsedSec / 60, extraMoved, activeWorkout.isEmom, avgHr);
-}
+
 
 function startClock() {
   clearInterval(timerInterval);
@@ -711,8 +746,7 @@ function startClock() {
     const s = String(sec % 60).padStart(2, '0');
     $('live-timer').textContent = `${m}:${s}`;
     if ($('pinned-workout-clock')) $('pinned-workout-clock').textContent = `${m}:${s}`;
-    $('live-kcal').textContent = `~${calcLiveCalories(sec)} kcal`;
-    $('live-kcal-mode').textContent = usesHrEstimate() ? '(Garmin HR)' : '(MET)';
+    updatePulseView();
   }, 1000);
 }
 
@@ -720,8 +754,6 @@ function cancelWorkout() {
   if (!confirm('Workout abbrechen und verwerfen?')) return;
   activeWorkout = null;
   clearInterval(timerInterval);
-  clearInterval(emomInterval);
-  emomInterval = null;
   updatePinnedEmomBar();
   persist();
   renderWorkoutTab();
@@ -774,13 +806,13 @@ function finishWorkout() {
 
   if (!cleaned.length) return alert('Bitte mindestens 1 Satz abhaken.');
 
-  const avgHr = liveHrSamples.length
-    ? Math.round(liveHrSamples.reduce((a, b) => a + b, 0) / liveHrSamples.length)
-    : 0;
-  const burnedKcal = calcWorkoutCalories(durationMin, extraVol, activeWorkout.isEmom, avgHr);
+  const hr = getHrStats();
+  const avgHr = hr.seconds ? Math.round(hr.weightedHr / hr.seconds) : null;
+  const burnedKcal = hr.seconds ? Math.round(hr.kcal) : null;
 
   const workoutId = newId();
   const k = todayKey();
+  if (burnedKcal !== null) {
   if (!state.burned[k]) state.burned[k] = [];
   state.burned[k].unshift({
     id: newId(),
@@ -788,6 +820,7 @@ function finishWorkout() {
     label: `Workout: ${activeWorkout.name} (${durationMin}m)`,
     kcal: burnedKcal
   });
+  }
 
   state.history.unshift({
     id: workoutId,
@@ -799,6 +832,7 @@ function finishWorkout() {
     extraVol: Math.round(extraVol),
     totalVol: Math.round(totalVol),
     burnedKcal,
+    hrSeconds: Math.round(hr.seconds),
     avgHr,
     prs,
     exercises: cleaned
@@ -806,8 +840,6 @@ function finishWorkout() {
 
   activeWorkout = null;
   clearInterval(timerInterval);
-  clearInterval(emomInterval);
-  emomInterval = null;
   updatePinnedEmomBar();
   persist();
   switchTab('history');
@@ -882,10 +914,10 @@ function renderHistoryChart() {
     state.history.forEach(w => {
       const d = new Date(w.dateISO);
       const weekStart = weekKey(d);
-      if (!byWeek[weekStart]) byWeek[weekStart] = { label: weekStart, extraVol: 0, totalVol: 0, burnedKcal: 0, durationMin: 0 };
+      if (!byWeek[weekStart]) byWeek[weekStart] = { label: weekStart, extraVol: 0, totalVol: 0, burnedKcal: null, durationMin: 0 };
       byWeek[weekStart].extraVol += Number(w.extraVol || 0);
       byWeek[weekStart].totalVol += Number(w.totalVol || 0);
-      byWeek[weekStart].burnedKcal += Number(w.burnedKcal || 0);
+      if (w.burnedKcal != null) byWeek[weekStart].burnedKcal = (byWeek[weekStart].burnedKcal ?? 0) + Number(w.burnedKcal);
       byWeek[weekStart].durationMin += Number(w.durationMin || 0);
     });
     items = Object.entries(byWeek).sort(([a],[b]) => b.localeCompare(a)).slice(0, 8).reverse().map(([key,v]) => ({...v, label: key.slice(5)}));
@@ -895,14 +927,14 @@ function renderHistoryChart() {
       label: new Date(w.dateISO).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }),
       extraVol: Number(w.extraVol || 0),
       totalVol: Number(w.totalVol || 0),
-      burnedKcal: Number(w.burnedKcal || 0),
+      burnedKcal: w.burnedKcal == null ? null : Number(w.burnedKcal),
       durationMin: Number(w.durationMin || 0)
     }));
   }
 
-  const values = items.map(x => x[chartMetric]);
+  const values = items.map(x => x[chartMetric]).filter(v => Number.isFinite(v));
   const maxVal = Math.max(...values, 1);
-  const avgVal = Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+  const avgVal = values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : '–';
 
   const labels = {
     extraVol: 'Zusatzgewicht-Vol. (kg)',
@@ -915,12 +947,12 @@ function renderHistoryChart() {
 
   $('chart-bars').innerHTML = items.map(item => {
     const val = item[chartMetric];
-    const pct = Math.max(6, Math.round((val / maxVal) * 100));
+    const pct = val == null ? 0 : Math.max(6, Math.round((val / maxVal) * 100));
     const clickAttr = item.id ? `onclick="openWorkoutDetail(${state.history.findIndex(x => x.id === item.id)})"` : '';
     return `
       <div class="bar-col" ${clickAttr}>
-        <div class="bar-val">${val}</div>
-        <div class="bar-fill" style="height:${pct}%;"></div>
+        <div class="bar-val">${val ?? "–"}</div>
+        <div class="bar-fill" style="height:${pct}%;${val == null ? 'visibility:hidden;' : ''}"></div>
         <div class="bar-lbl">${item.label}</div>
       </div>
     `;
@@ -961,7 +993,7 @@ function renderHistory() {
           <span>${escapeHTML(w.durationMin)}m</span>
           <span>${escapeHTML(w.extraVol || 0)} kg Zusatz</span>
           <span>${escapeHTML(w.totalVol)} kg Gesamt</span>
-          <span>${escapeHTML(w.burnedKcal || 0)} kcal</span>
+          ${w.burnedKcal != null ? `<span>${escapeHTML(w.burnedKcal)} kcal${w.hrSeconds != null ? ' (Puls)' : ' (Schätzung)'}</span>` : ''}
           ${w.avgHr ? `<span>Puls ${escapeHTML(w.avgHr)} bpm</span>` : ''}
         </div>
       </div>
@@ -981,7 +1013,7 @@ function openWorkoutDetail(idx) {
   $('detail-stats').innerHTML = `
     <div class="stat-box"><div class="stat-val">${escapeHTML(w.extraVol || 0)} kg</div><div class="stat-lbl">Zusatzgewicht</div></div>
     <div class="stat-box"><div class="stat-val">${escapeHTML(w.bwVol || 0)} kg</div><div class="stat-lbl">Eigengewicht</div></div>
-    <div class="stat-box"><div class="stat-val" style="color:var(--accent);">${escapeHTML(w.burnedKcal || 0)}</div><div class="stat-lbl">Verbrannt</div></div>
+    ${w.burnedKcal != null ? `<div class="stat-box"><div class="stat-val">${escapeHTML(w.burnedKcal)} kcal</div><div class="stat-lbl">${w.hrSeconds != null ? 'Aktiv · ' + Math.round(w.hrSeconds/60*10)/10 + ' Min Puls' : 'Frühere Schätzung'}</div></div>` : ''}
   `;
 
   $('detail-exercises').innerHTML = w.exercises.map(ex => `
@@ -1010,7 +1042,7 @@ function deleteHistoryItem(idx) {
   const w = state.history[idx];
   // New records are linked by ID. Legacy records can be linked only when a unique
   // exact label/calorie match is close to the saved workout time.
-  const legacy = Object.values(state.burned).flat().filter(b => !b.workoutId &&
+  const legacy = Object.values(state.burned).flat().filter(b => w.burnedKcal != null && !b.workoutId &&
     b.label === `Workout: ${w.name} (${w.durationMin}m)` && Number(b.kcal) === Number(w.burnedKcal) &&
     Math.abs(Number(b.id) - Date.parse(w.dateISO)) < 1000);
   for (const k of Object.keys(state.burned)) {
@@ -1106,7 +1138,7 @@ function renderCalisthenics() {
 
 function startCaliSession() {
   if (!canStartWorkout()) return;
-  liveHrSamples = [];
+  previousSample = null;
   const skill = CALI_SKILLS[activeCaliSkill];
   const nextStage = skill.stages.find(s => !state.caliDone[s.id]) || skill.stages[skill.stages.length - 1];
   activeWorkout = {

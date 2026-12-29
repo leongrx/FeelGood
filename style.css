@@ -46,7 +46,7 @@ input,select {width:100%;padding:10px;border:1px solid #b5bdaf;border-radius:5px
 .counter {display:flex;align-items:center;gap:8px;flex-shrink:0}
 .counter button.log {font-size:13px;width:auto;padding:8px 11px}
 .logged .counter {background:var(--accent-soft);border-radius:6px;gap:0}
-.logged button {width:40px;font-size:19px}
+.logged .counter button {width:40px;font-size:19px}
 .counter strong {min-width:28px;text-align:center}
 .manage {margin:12px 0 32px}
 summary {list-style:none;padding:10px 0;font-weight:600;color:var(--rust);font-size:.87rem}
@@ -270,3 +270,33 @@ summary::-webkit-details-marker {display:none}
 [data-design=swiss] .strip .rest {background:#ccc;color:#141414}
 [data-design=swiss] .meter {background:#ddd}
 [data-design=swiss] .meter::before {content:"";display:block;width:var(--fill);height:100%;background:var(--text)}
+
+/* Mobile workout bar and routine inputs */
+.profile-save {margin-top:20px}
+.pinned-bar {padding-block:10px}
+.pinned-bar>.row {justify-content:space-between;width:100%;flex-wrap:nowrap}
+[data-design=sport] .report {background:#192126;color:#f2f6f5}
+[data-design=sport] .report h2,[data-design=sport] .reportrow>span {color:#f2f6f5}
+[data-design=sport] .reportrow b {color:#b9ec89}
+[data-design=sport] .strip .hit {background:#b9ec89;color:#101518}
+[data-design=sport] .strip .rest {background:#dca081;color:#101518}
+.routine {display:grid;grid-template-columns:1fr;gap:8px;align-items:start}
+.routine-today {font-size:13px;color:var(--accent)}
+.habit-controls {display:flex;align-items:center;gap:8px}
+.habit-controls input {flex:1;min-width:0;width:0;font-size:16px}
+.habit-controls button {flex-shrink:0;min-height:44px}
+.habit-controls .log {margin-left:auto}
+.habit-controls .pause {padding:8px}
+.manage form {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.manage form input {grid-column:1/-1}
+.habit-admin-actions {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.adminrow {display:grid;gap:8px;padding:12px 0}
+.habit-admin-actions select {flex:1;min-width:130px;font-size:16px}
+.adminrow .delete-habit {color:var(--danger);min-height:44px}
+.reportrow {grid-template-columns:1fr;gap:4px}
+.reportrow b {overflow-wrap:anywhere}
+.strip {grid-column:1/-1}
+input,select {font-size:16px}
+
+.habit-controls .btn {width:auto;min-width:44px}
+.habit-controls input::placeholder {font-size:13px}
